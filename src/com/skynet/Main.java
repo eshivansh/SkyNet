@@ -1,116 +1,98 @@
 package com.skynet;
 
-import com.skynet.concurrency.ConcurrentBookingSimulator;
-import com.skynet.concurrency.FlightMonitoringDaemon;
-import com.skynet.concurrency.ThreadLifecycleDemo;
 import com.skynet.enums.LoyaltyTier;
+import com.skynet.enums.Role;
+import com.skynet.exception.DatabaseException;
 import com.skynet.model.Passenger;
-import com.skynet.repository.InMemoryAirlineStore;
+import com.skynet.repository.JdbcAirlineStore;
+import com.skynet.security.Session;
 import com.skynet.service.BookingAndGateService;
+import com.skynet.ui.AirlineActions;
+import com.skynet.ui.DatabaseOptions;
+import com.skynet.ui.RoleMenu;
 
-import java.util.ArrayList;
-import java.util.List;
-import java.util.Scanner;
+import static com.skynet.ui.ConsoleInput.readInt;
+import static com.skynet.ui.ConsoleInput.readText;
 
+/**
+ * Entry point. Loads the data (from MySQL when it is running), then shows the start screen
+ * where the user picks Passenger, Booking counter or Admin.
+ */
 public class Main {
-    private static final BookingAndGateService service = new BookingAndGateService(new InMemoryAirlineStore());
-    private static final Scanner scanner = new Scanner(System.in);
-    private static FlightMonitoringDaemon monitor = null;
+    // one store, one service and one set of database screens, shared by every role
+    private static final JdbcAirlineStore store = new JdbcAirlineStore();
+    private static final BookingAndGateService service = new BookingAndGateService(store);
+    private static final DatabaseOptions database = new DatabaseOptions(service, store);
 
     public static void main(String[] args) {
-        loadSampleData();
+        loadData();
         boolean running = true;
         while (running) {
-            printMenu();
+            printStartMenu();
             int choice = readInt("Enter choice: ");
+            // an error inside a menu is printed and the user is back at the start screen; the app keeps running
             try {
-                running = handleChoice(choice);
+                switch (choice) {
+                    case 1: openPassenger(); break;
+                    case 2: open(new Session(Role.COUNTER_STAFF, null)); break;
+                    case 3: open(new Session(Role.ADMIN, null)); break;
+                    case 0: running = false; break;
+                    default: System.out.println("  Please choose a number from the menu.");
+                }
             } catch (IllegalArgumentException | IllegalStateException e) {
                 System.out.println("  ERROR: " + e.getMessage());
-            } catch (InterruptedException e) {
-                System.out.println("  Interrupted: " + e.getMessage());
             }
         }
         System.out.println("Thank you for flying SkyNet. Goodbye!");
     }
 
-    private static void printMenu() {
+    private static void printStartMenu() {
         System.out.println("\n==========================================");
         System.out.println("      SKYNET AIRLINES - RESERVATIONS");
         System.out.println("==========================================");
-        System.out.println("10. Concurrent booking simulation");
-        System.out.println("11. Thread lifecycle demo");
-        System.out.println("12. Flight monitor (daemon thread)");
+        System.out.println(" 1. Passenger");
+        System.out.println(" 2. Booking counter");
+        System.out.println(" 3. Admin");
         System.out.println(" 0. Exit");
     }
 
-    private static boolean handleChoice(int choice) throws InterruptedException {
-        switch (choice) {
-            case 10: runSimulation(); break;
-            case 11: ThreadLifecycleDemo.runDemo(); break;
-            case 12: toggleMonitor(); break;
-            case 0: return false;
-            default: System.out.println("  Please choose a number from the menu.");
-        }
-        return true;
+    /** Passenger mode: asks which passenger is using the app, then opens that passenger's own menu. */
+    private static void openPassenger() {
+        service.refresh();
+        String id = readText("Passenger ID (e.g. P101): ");
+        Passenger passenger = service.lookupPassenger(id).orElseThrow(() -> new IllegalArgumentException(
+                "Passenger " + id.trim().toUpperCase() + " not found."));
+        System.out.println("  Welcome, " + passenger.getName() + " (" + passenger.getPassengerId() + ").");
+        open(new Session(Role.PASSENGER, passenger.getPassengerId()));
     }
 
-    private static void runSimulation() throws InterruptedException {
-        List<Passenger> all = service.getAllPassengers();
-        if (all.size() < 10) {
-            System.out.println("  Register at least 10 passengers first.");
-            return;
-        }
-        int max = Math.min(20, all.size());
-        int count = readInt("How many passengers book at once (10-" + max + "): ");
-        if (count < 10 || count > max) {
-            System.out.println("  Using " + max + ".");
-            count = max;
-        }
-        List<Passenger> chosen = new ArrayList<>(all.subList(0, count));
-        ConcurrentBookingSimulator.runSimulation(service, chosen);
+    /** AirlineActions holds every action; RoleMenu shows only the ones this role is allowed to use. */
+    private static void open(Session session) {
+        RoleMenu.open(session, new AirlineActions(session, service, database), service);
     }
 
-    private static void toggleMonitor() throws InterruptedException {
-        if (monitor != null && monitor.isAlive()) {
-            monitor.interrupt();
-            monitor.join();
-            return;
-        }
-        monitor = new FlightMonitoringDaemon(service, 1000);
-        System.out.println("  Starting " + monitor.getName() + " | daemon=" + monitor.isDaemon()
-                + " | priority=" + monitor.getPriority());
-        monitor.start();
-        Thread.sleep(3500);
-        if (readText("Keep it running in the background? (y/n): ").equalsIgnoreCase("y")) {
-            monitor.setIntervalMillis(30000);
-            System.out.println("  It will report every 30 s. Choose 12 again to stop it.");
-        } else {
-            monitor.interrupt();
-            monitor.join();
-        }
-    }
-
-    private static String readText(String prompt) {
-        System.out.print(prompt);
-        String text = scanner.nextLine().trim();
-        while (text.isEmpty()) {
-            System.out.print("  Cannot be empty. " + prompt);
-            text = scanner.nextLine().trim();
-        }
-        return text;
-    }
-
-    private static int readInt(String prompt) {
-        while (true) {
-            try {
-                return Integer.parseInt(readText(prompt));
-            } catch (NumberFormatException e) {
-                System.out.println("  Please enter a whole number.");
+    /**
+     * Uses the data already in MySQL. On the first run the tables are empty, so the sample data
+     * is saved into them. If MySQL cannot be reached, the app still runs with the sample data in memory.
+     */
+    private static void loadData() {
+        try {
+            if (database.loadExistingData()) {
+                return;
+            }
+            loadSampleData();
+            store.saveAll();
+            System.out.println("Sample data saved in MySQL.");
+        } catch (DatabaseException e) {
+            System.out.println("  " + e.getMessage());
+            System.out.println("  Working without MySQL: changes will not be saved. Start MySQL and restart the app to save them.");
+            if (service.getAllFlights().isEmpty()) {
+                loadSampleData();
             }
         }
     }
 
+    /** 4 flights and 15 passengers to demo with. Passenger IDs are given in order: P101, P102, ... */
     private static void loadSampleData() {
         service.addFlight("SN101", "Delhi", "Mumbai", 5, 4500);
         service.addFlight("SN202", "Mumbai", "Bengaluru", 8, 3800);

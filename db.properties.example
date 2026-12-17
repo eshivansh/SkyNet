@@ -1,0 +1,6 @@
+# Copy this file to db.properties and fill in your own MySQL user and password.
+# db.properties is in .gitignore, so your password is never committed.
+# createDatabaseIfNotExist=true makes MySQL create the skynet database on first connect.
+db.url=jdbc:mysql://localhost:3306/skynet?createDatabaseIfNotExist=true
+db.user=root
+db.password=

@@ -1,8 +1,14 @@
 package com.skynet.concurrency;
 
+/**
+ * Shows a thread in each state: NEW, RUNNABLE, TIMED_WAITING, BLOCKED, WAITING and TERMINATED.
+ * Every demo thread runs this class; its role decides what it does.
+ */
 public class ThreadLifecycleDemo implements Runnable {
+    // both gate agents synchronize on this object, so the second one has to wait (BLOCKED)
     private static final Object COUNTER_LOCK = new Object();
 
+    // volatile, so the scanner thread sees the change the main thread makes
     private static volatile boolean keepWorking = true;
 
     private final String role;
@@ -13,6 +19,10 @@ public class ThreadLifecycleDemo implements Runnable {
         this.threadToJoin = threadToJoin;
     }
 
+    // SCANNER     spins in a loop              -> RUNNABLE
+    // AGENT       sleeps while holding a lock  -> TIMED_WAITING (the other agent is BLOCKED)
+    // SUPERVISOR  waits in join()              -> WAITING
+    // NOTIFIER    sleeps 10 s but is interrupted early
     @Override
     public void run() {
         try {
@@ -37,6 +47,7 @@ public class ThreadLifecycleDemo implements Runnable {
         }
     }
 
+    /** Starts the demo threads one after another and prints their state at each step. */
     public static void runDemo() throws InterruptedException {
         System.out.println("\n===== THREAD LIFECYCLE DEMO (main thread: " + Thread.currentThread().getName() + ") =====");
 
@@ -76,6 +87,7 @@ public class ThreadLifecycleDemo implements Runnable {
                 + ", MAX=" + Thread.MAX_PRIORITY + " (Seat-Scanner used MAX). Priority is only a hint.");
     }
 
+    /** Threads start in the background, so wait (up to 1 s) until the thread reaches the expected state. */
     private static Thread.State waitFor(Thread thread, Thread.State expected) throws InterruptedException {
         for (int i = 0; i < 200 && thread.getState() != expected; i++) {
             Thread.sleep(5);
