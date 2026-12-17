@@ -14,3 +14,9 @@ bin/
 # OS files
 .DS_Store
 Thumbs.db
+
+# database password (copy db.properties.example to db.properties)
+db.properties
+
+# files the app writes at runtime
+data/boarding-passes/
