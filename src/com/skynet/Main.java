@@ -48,17 +48,40 @@ public class Main {
     }
 
     private static void openPassenger() {
-        Passenger me = pick("Who are you?", String.format("%-5s %-18s %s", "ID", "Name", "Tier"),
-                service.getAllPassengers(), p -> String.format("%-5s %-18s %s", p.getPassengerId(), p.getName(), p.getTier()));
+        Passenger me = pick("Who are you?", String.format("%-5s %s", "ID", "Name"), service.getAllPassengers(),
+                p -> String.format("%-5s %s", p.getPassengerId(), p.getName()));
         if (me != null) {
             new PassengerMenu(service, me).open();
+        }
+    }
+
+    // tries db.properties first and asks for the password only if MySQL refuses it
+    private static void connect() {
+        try {
+            store.connect(null);
+        } catch (DatabaseException e) {
+            DatabaseException refused = e;
+            while (refused.isLoginRefused() && ConsoleInput.arrowKeys()) {
+                System.out.println("  MySQL refused the password.");
+                String password = ConsoleInput.readPassword("  MySQL password (Enter to run without saving): ");
+                if (password.isEmpty()) {
+                    throw refused;
+                }
+                try {
+                    store.connect(password);
+                    return;
+                } catch (DatabaseException again) {
+                    refused = again;
+                }
+            }
+            throw refused;
         }
     }
 
     // MySQL first; on the first run the sample data is saved there; without MySQL it runs in memory
     private static void loadData() {
         try {
-            store.connect();
+            connect();
             if (store.isDatabaseEmpty()) {
                 SampleData.load(service);
                 store.saveAll();

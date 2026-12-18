@@ -47,7 +47,8 @@ public final class ConsoleInput {
 
     static void useTerminal(Terminal t) {
         terminal = t;
-        reader = LineReaderBuilder.builder().terminal(t).build();
+        reader = LineReaderBuilder.builder().terminal(t)
+                .option(LineReader.Option.DISABLE_EVENT_EXPANSION, true).build(); // keep ! and backslash as typed
     }
 
     public static boolean arrowKeys() {
@@ -56,14 +57,19 @@ public final class ConsoleInput {
 
     // ---------- typed input ----------
 
-    // JLine measures the prompt itself, so it gets plain text on one line; colours and earlier lines go to System.out
+    // JLine measures the prompt itself, so it gets plain text on one line (% is special there, %% prints one); colours and earlier lines go to System.out
     private static String readLine(String prompt) {
+        return readLine(prompt, null);
+    }
+
+    // mask is shown instead of each typed letter; null shows the letters
+    private static String readLine(String prompt, Character mask) {
         try {
             if (reader != null) {
                 int lastBreak = prompt.lastIndexOf('\n');
                 System.out.print(prompt.substring(0, lastBreak + 1));
                 System.out.flush();
-                return reader.readLine(plain(prompt.substring(lastBreak + 1)));
+                return reader.readLine(plain(prompt.substring(lastBreak + 1)).replace("%", "%%"), mask);
             }
             System.out.flush();
             System.out.print(prompt);
@@ -84,6 +90,11 @@ public final class ConsoleInput {
             text = readLine("  Cannot be empty. " + prompt).trim();
         }
         return text;
+    }
+
+    // shows * for each letter; call only when arrowKeys() is true, other consoles cannot hide typing
+    public static String readPassword(String prompt) {
+        return readLine(prompt, '*');
     }
 
     // Enter keeps the default

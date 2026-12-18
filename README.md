@@ -61,8 +61,8 @@ java -cp "out;lib/*" com.skynet.Main
    git clone https://github.com/eshivansh/SkyNet.git
    cd SkyNet
    ```
-3. Install MySQL 8 (MySQL Installer, "Server only" is enough) and make sure the MySQL80 service is running.
-4. Open `db.properties` and write your MySQL root password after `db.password=`. Leave it empty if root has no password.
+3. Install MySQL 8 (MySQL Installer, "Server only" is enough). `run.bat` starts the MySQL service if it is stopped; Windows asks for permission, so choose Yes.
+4. Open `db.properties` and write your MySQL root password after `db.password=`. Leave it empty if root has no password. If you would rather not save it, leave it empty and the app asks for it each time it starts.
 5. Run `run.bat` (Windows) or `./run.sh` (Linux or macOS). Use Windows Terminal, PowerShell or cmd for arrow keys.
 6. The first run creates the `skynet` database, its tables and the sample data. The title shows `(MySQL)` when it is connected and `(no database)` when it runs in memory.
 

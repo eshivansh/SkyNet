@@ -82,7 +82,7 @@ public class PassengerMenu {
                     case 3: book(service, me, null); break;
                     case 4: ConsoleInput.showPaged("My tickets", TICKET_HEADER, service.getTicketsOf(me, false),
                             PassengerMenu::ticketLine); break;
-                    case 5: cancel(service, service.getTicketsOf(me, true)); break;
+                    case 5: cancel(service, service.getTicketsOf(me, true), false); break;
                     case 6: boardingPass(service.getTicketsOf(me, true)); break;
                     case 7: account(me); break;
                     default: topUp(service, me);
@@ -296,7 +296,7 @@ public class PassengerMenu {
     }
 
     // one traveller of a group can cancel alone; the refund depends on how close departure is
-    static void cancel(BookingAndGateService service, List<Ticket> tickets) {
+    static void cancel(BookingAndGateService service, List<Ticket> tickets, boolean staff) {
         LocalDateTime now = LocalDateTime.now();
         List<Ticket> open = tickets.stream().filter(t -> t.getFlight().getStatus(now) == FlightStatus.ON_TIME
                 || t.getFlight().getStatus(now) == FlightStatus.DELAYED).collect(Collectors.toList());
@@ -310,7 +310,7 @@ public class PassengerMenu {
                 ? String.format("%d%% refund Rs.%,.2f%s", percent, ticket.getFare() * percent / 100,
                         percent < 90 ? ", late cancellation under 24 h" : "") : "no charge";
         if (confirm("  Cancel " + ticket.getTicketId() + " for " + ticket.getTraveller() + " (" + refund + ")?")) {
-            System.out.println(green("  " + service.cancelTicket(ticket)));
+            System.out.println(green("  " + service.cancelTicket(ticket, staff)));
         }
     }
 

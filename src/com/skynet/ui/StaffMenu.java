@@ -83,7 +83,7 @@ public class StaffMenu {
         switch (choice) {
             case 1: liveBoard(); break;
             case 2: bookFor(); break;
-            case 3: PassengerMenu.cancel(service, service.getActiveTickets(null)); break;
+            case 3: PassengerMenu.cancel(service, service.getActiveTickets(null), true); break;
             case 4: bookings(); break;
             case 5: passengers(); break;
             case 6: flights(); break;

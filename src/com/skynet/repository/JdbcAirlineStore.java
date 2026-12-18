@@ -29,9 +29,10 @@ public class JdbcAirlineStore extends InMemoryAirlineStore {
     private DatabaseConnection database;
     private boolean live = false;
 
-    public void connect() {
+    // typedPassword is null to use the password in db.properties
+    public void connect(String typedPassword) {
         try {
-            database = new DatabaseConnection();
+            database = new DatabaseConnection(typedPassword);
         } catch (FileNotFoundException e) {
             throw new DatabaseException(DatabaseConnection.CONFIG_FILE + " not found. Run the app from the SkyNet folder.");
         } catch (IOException e) {

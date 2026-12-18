@@ -16,14 +16,15 @@ public class DatabaseConnection {
     private final String user;
     private final String password;
 
-    public DatabaseConnection() throws IOException, ClassNotFoundException {
+    // typedPassword is used instead of the one in db.properties, unless it is null
+    public DatabaseConnection(String typedPassword) throws IOException, ClassNotFoundException {
         Properties props = new Properties();
         try (FileReader reader = new FileReader(CONFIG_FILE)) {
             props.load(reader);
         }
         url = props.getProperty("db.url");
         user = props.getProperty("db.user");
-        password = props.getProperty("db.password", "");
+        password = typedPassword != null ? typedPassword : props.getProperty("db.password", "");
         if (url == null || url.trim().isEmpty() || user == null || user.trim().isEmpty()) {
             throw new IOException("db.url and db.user must be set in " + CONFIG_FILE + ".");
         }

@@ -91,7 +91,7 @@ public final class SampleData {
         service.cancelFlight(service.findFlight("SN109"));
         for (Ticket t : service.getActiveTickets(null)) {
             if (t.getFlight().getFlightId().equals("SN105") && t.getPassenger().getPassengerId().equals("P115")) {
-                service.cancelTicket(t);
+                service.cancelTicket(t, true);
             }
         }
     }

@@ -319,7 +319,8 @@ public class BookingAndGateService {
         return ticket;
     }
 
-    public synchronized String cancelTicket(Ticket ticket) {
+    // staff see who moved up from standby; a passenger sees it only for a ticket they paid for
+    public synchronized String cancelTicket(Ticket ticket, boolean staff) {
         if (!ticket.isActive()) {
             throw new IllegalStateException(ticket.getTicketId() + " is already cancelled.");
         }
@@ -345,7 +346,7 @@ public class BookingAndGateService {
         String message = String.format("%s (%s) cancelled. %d%% refund Rs.%,.2f to %s's wallet.",
                 ticket.getTicketId(), ticket.getTraveller(), refundPercent(ticket.getFlight()), refund,
                 ticket.getPassenger().getName());
-        if (promoted != null) {
+        if (promoted != null && (staff || promoted.getPassenger() == ticket.getPassenger())) {
             message += "\n  " + promoted.getTraveller() + " (" + promoted.getPassenger().getTier()
                     + ") moved from standby to CONFIRMED (" + promoted.getTicketId() + ", seat "
                     + promoted.getSeat() + ").";
@@ -430,7 +431,7 @@ public class BookingAndGateService {
         for (Ticket t : mine) {
             getStandbyQueue(t.getFlight().getFlightId()).remove(t);
             if (t.getFlight().isBookable()) {
-                messages.add(cancelTicket(t));
+                messages.add(cancelTicket(t, true));
             }
         }
         store.removePassenger(passenger.getPassengerId());
