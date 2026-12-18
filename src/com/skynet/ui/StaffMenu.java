@@ -1,7 +1,6 @@
 package com.skynet.ui;
 
 import com.skynet.concurrency.FlightMonitoringDaemon;
-import com.skynet.concurrency.BulkBookingProcessor;
 import com.skynet.db.BookingRecord;
 import com.skynet.enums.TicketStatus;
 import com.skynet.exception.DatabaseException;
@@ -39,14 +38,13 @@ import static com.skynet.ui.PassengerMenu.FLIGHT_HEADER;
 import static com.skynet.ui.PassengerMenu.WHEN;
 import static com.skynet.ui.PassengerMenu.flightLine;
 
-// booking counter sees the first 5 options; the admin also manages flights, reports and group files
+// booking counter sees the first 5 options; the admin also manages flights and reports
 public class StaffMenu {
     private static final int COUNTER_OPTIONS = 5;
     private static final DateTimeFormatter INPUT_TIME = DateTimeFormatter.ofPattern("dd-MM-uuuu HH:mm")
             .withResolverStyle(ResolverStyle.STRICT);
     private static final List<String> OPTIONS = Arrays.asList("Departures board (live)", "Book for a passenger",
-            "Cancel a ticket", "Bookings", "Passengers", "Flights", "Reports", "Bulk booking from a file",
-            "Recent activity");
+            "Cancel a ticket", "Bookings", "Passengers", "Flights", "Reports", "Recent activity");
     private static final String PASSENGER_HEADER = String.format("%-5s %-18s %-9s %15s %15s",
             "ID", "Name", "Tier", "Spent", "Wallet");
 
@@ -90,7 +88,6 @@ public class StaffMenu {
             case 5: passengers(); break;
             case 6: flights(); break;
             case 7: ReportMenu.open(service); break;
-            case 8: bulkBooking(); break;
             default: showPaged("Recent activity", null, new ArrayList<>(service.getRecentActivity()), s -> "- " + s);
         }
     }
@@ -305,17 +302,6 @@ public class StaffMenu {
         } catch (IOException e) {
             System.out.println(red("  FILE ERROR: " + e.getMessage()));
         }
-    }
-
-    // rows: passenger_id,flight_id,class; a reader thread feeds two booking counters
-    private void bulkBooking() throws InterruptedException {
-        String path = readText("  CSV file", "samples/bulk-booking.csv");
-        File file = new File(path);
-        if (!file.isFile()) {
-            System.out.println(red("  File not found: " + path));
-            return;
-        }
-        new BulkBookingProcessor(service).process(file);
     }
 
     // the board runs on a daemon thread; main waits for Enter, then interrupts and joins it

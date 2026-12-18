@@ -28,7 +28,7 @@ public class Passenger {
         this.totalSpent = totalSpent;
     }
 
-    // synchronized: booking-counter threads can change the same wallet
+    // synchronized: two threads must never change the same wallet at once
     public synchronized void pay(double amount) {
         walletBalance -= amount;
         totalSpent += amount;

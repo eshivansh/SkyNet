@@ -28,7 +28,7 @@ import java.util.PriorityQueue;
 import java.util.Queue;
 import java.util.Set;
 
-// all booking rules; methods are synchronized so counter threads cannot oversell
+// all booking rules; methods are synchronized because the live board thread reads while bookings change
 public class BookingAndGateService {
     private static final int REFUND_PERCENT = 90;
     private static final int LATE_REFUND_PERCENT = 50;

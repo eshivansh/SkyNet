@@ -6,7 +6,7 @@ Airline reservation system with flight times, dynamic fares, seat selection, ove
 
 Airlines sell more tickets than they have seats because some passengers never turn up. When a flight is full, SkyNet puts new passengers on a standby list. The list is ordered by loyalty tier, then travel class, then booking time. If someone cancels, they get 90% of the fare back and their seat goes to the best standby passenger who can pay for it.
 
-Many booking counters can sell seats on the same flight at the same time without selling one seat twice.
+Booking methods are synchronized, so two threads can never sell the same seat twice.
 
 ## Features
 
@@ -33,7 +33,6 @@ Many booking counters can sell seats on the same flight at the same time without
   - no cancelling once boarding starts
   - when the airline cancels a flight, everyone gets a full refund
 - **Boarding pass** saved as a text file. All bookings can be exported to CSV and read back.
-- **Bulk booking from a file**: a reader thread feeds two booking counters through a bounded queue (`samples/bulk-booking.csv`).
 - **Three roles** with their own menus: Passenger, Booking counter and Admin.
 - **MySQL storage through JDBC**, with every change saved in a transaction. Without MySQL the app still runs in memory. Run one copy of the app per database when booking (seat holds are shared, tickets are read at start-up).
 
@@ -81,7 +80,7 @@ The sample flights are dated from the day the database is first created. To star
 | My flight status | Live departures board | Everything the counter can do |
 | Search and book, group booking | Book or cancel for any passenger | Add, delay or cancel flights |
 | My tickets, cancel, boarding pass | Bookings, standby list, gate boarding order | Delete passengers, reports, CSV export |
-| Account and tier, add money | Register passengers, wallets | Bulk booking from a file, recent activity |
+| Account and tier, add money | Register passengers, wallets | Recent activity |
 
 A passenger's menu only ever gets that one passenger's own data.
 
@@ -91,16 +90,15 @@ A passenger's menu only ever gets that one passenger's own data.
 src/com/skynet/
   Main.java              start screen, loads MySQL or sample data
   enums/                 FareClass, LoyaltyTier, TicketStatus, FlightStatus
-  model/                 Flight, Passenger, Ticket, SeatLayout, SeatHold, BookingRequest
+  model/                 Flight, Passenger, Ticket, SeatLayout, SeatHold
   exception/             FlightOverbookedException, InsufficientWalletBalanceException, DatabaseException
   repository/            InMemoryAirlineStore, JdbcAirlineStore (extends it and saves to MySQL)
   db/                    DatabaseConnection, SchemaManager, FlightDao, PassengerDao, TicketDao, BookingRecord
   service/               BookingAndGateService (all rules), TicketPriorityComparator, SampleData
-  concurrency/           FlightMonitoringDaemon, BulkBookingProcessor, BoundedBuffer
+  concurrency/           FlightMonitoringDaemon
   io/                    TicketFiles (boarding pass, CSV)
   ui/                    ConsoleInput, PassengerMenu, StaffMenu, ReportMenu, SeatMapPrinter
 lib/                     mysql-connector-j, jline
-samples/                 bulk-booking.csv
 ```
 
 ## Java topics used
@@ -114,14 +112,12 @@ samples/                 bulk-booking.csv
 | Comparable and Comparator | `Ticket`, `TicketPriorityComparator` |
 | Date and time | `LocalDateTime`, `Duration`, `DateTimeFormatter` for schedules, delays and fares |
 | Threads, daemon, priority, interrupt, join | `FlightMonitoringDaemon` (live board) |
-| synchronized | service methods, so two counters never sell the same seat |
-| wait/notifyAll, producer-consumer | `BoundedBuffer`, `BulkBookingProcessor` |
-| ExecutorService, Callable, Future | booking counters in `BulkBookingProcessor` |
+| synchronized | service methods, so two threads never sell the same seat |
 | JDBC, PreparedStatement, ResultSet, transactions, JOIN, GROUP BY | `db/`, `JdbcAirlineStore` |
 | DatabaseMetaData | `SchemaManager` checks for old tables |
 | Lambdas, method references, Predicate, Function | search filters, `ConsoleInput.pick` |
 | Streams and Collectors | reports: groupingBy, partitioningBy, summarizingDouble, sorted, limit |
-| Generics | `BoundedBuffer<T>`, `pick<T>`, `inTransaction<T>` |
+| Generics | `pick<T>`, `inTransaction<T>` |
 | External library | JLine for raw keyboard input and arrow keys |
 | File handling | `TicketFiles`: FileWriter/FileReader, BufferedWriter/BufferedReader |
 
