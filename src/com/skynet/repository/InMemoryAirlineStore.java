@@ -85,10 +85,6 @@ public class InMemoryAirlineStore {
         }
     }
 
-    public Ticket findTicket(String ticketId) {
-        return tickets.get(ticketId);
-    }
-
     public List<Ticket> getAllTickets() {
         return new ArrayList<>(tickets.values());
     }
@@ -107,9 +103,9 @@ public class InMemoryAirlineStore {
 
     public boolean hasActiveTicket(String passengerId, String flightId, String traveller) {
         for (Ticket ticket : tickets.values()) {
-            if (ticket.isActive() && ticket.getPassenger().getPassengerId().equals(passengerId)
-                    && ticket.getFlight().getFlightId().equals(flightId)
-                    && ticket.getTraveller().equalsIgnoreCase(traveller)) {
+            // one ticket per traveller name on a flight, whoever paid for it
+            if (ticket.isActive() && ticket.getFlight().getFlightId().equals(flightId)
+                    && ticket.getTraveller().equalsIgnoreCase(traveller.trim().replaceAll("\\s+", " "))) {
                 return true;
             }
         }

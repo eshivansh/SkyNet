@@ -16,8 +16,8 @@ Many booking counters can sell seats on the same flight at the same time without
 - **Live departures board** for staff, with a clock that ticks every second, delays and status: On time, Delayed, Boarding, Departed, Landed or Cancelled.
 - **My flight status** for passengers: only their own upcoming flights, with live times and status.
 - **Search and book** by from, to and date, each picked from a list.
-- **Group booking**: one booking for 1 to 6 travellers. The passenger who books pays for everyone at one fixed price per person, and each traveller gets their own ticket and seat. If too few seats are free, the rest join the standby list. Seats, money and standby room are checked for the whole group first, so a group is either booked fully or not at all. A traveller name can hold one ticket per flight. Staff see every group as a tree: who booked, then each traveller.
-- **Seat map**: move over the cabin with the arrow keys, or type a seat. `W`, `M` and `A` jump to the first free window, middle or aisle seat.
+- **Group booking**: one booking for 1 to 9 travellers. The passenger who books pays for everyone at one fixed price per person, and each traveller gets their own ticket and seat. If too few seats are free, the rest join the standby list. Seats, money and standby room are checked for the whole group first, so a group is either booked fully or not at all. A traveller name can hold only one ticket on a flight, whoever paid for it. Names use letters only. Staff see every group as a tree: who booked, then each traveller.
+- **Seat map**: every plane has 60 seats, rows 1 to 10 with seats A-F and one aisle between C and D. Move over the cabin with the arrow keys, or type a seat. `W`, `M` and `A` jump to the first free window, middle or aisle seat. Seats already picked for your group show as `[GR]`.
 - **15-minute seat hold**: a chosen seat is held for that passenger and shows as `[HH]` to everyone else, also across copies of the app sharing one MySQL database.
 - **Dynamic fares**, shown step by step before you pay:
   - class (Economy x1, Business x2, First x3)
@@ -26,7 +26,7 @@ Many booking counters can sell seats on the same flight at the same time without
   - -10% a week ahead, -15% two weeks ahead
   - loyalty discount
 - **Earned loyalty tiers**: SILVER, then GOLD from Rs.20,000 spent, PLATINUM from Rs.50,000 and VIP from Rs.1,00,000. Discounts are 0%, 5%, 7% and 10%. Refunds lower the amount spent.
-- **Standby list** with automatic promotion when a seat frees up.
+- **Standby list**, capped at 10% of the seats (at least 3), with automatic promotion when a seat frees up or a waiting passenger adds money. Standby tickets end when boarding starts.
 - **Cancellations**, one traveller at a time:
   - 90% refund up to 24 hours before departure
   - 50% refund in the last 24 hours
@@ -35,7 +35,7 @@ Many booking counters can sell seats on the same flight at the same time without
 - **Boarding pass** saved as a text file. All bookings can be exported to CSV and read back.
 - **Bulk booking from a file**: a reader thread feeds two booking counters through a bounded queue (`samples/bulk-booking.csv`).
 - **Three roles** with their own menus: Passenger, Booking counter and Admin.
-- **MySQL storage through JDBC**, with every change saved in a transaction. Without MySQL the app still runs in memory.
+- **MySQL storage through JDBC**, with every change saved in a transaction. Without MySQL the app still runs in memory. Run one copy of the app per database when booking (seat holds are shared, tickets are read at start-up).
 
 ## How to run
 
@@ -106,7 +106,7 @@ samples/                 bulk-booking.csv
 | JDBC, PreparedStatement, ResultSet, transactions, JOIN, GROUP BY | `db/`, `JdbcAirlineStore` |
 | DatabaseMetaData | `SchemaManager` checks for old tables |
 | Lambdas, method references, Predicate, Function | search filters, `ConsoleInput.pick` |
-| Streams and Collectors | reports: groupingBy, partitioningBy, summarizingDouble, skip, limit |
+| Streams and Collectors | reports: groupingBy, partitioningBy, summarizingDouble, sorted, limit |
 | Generics | `BoundedBuffer<T>`, `pick<T>`, `inTransaction<T>` |
 | External library | JLine for raw keyboard input and arrow keys |
 | File handling | `TicketFiles`: FileWriter/FileReader, BufferedWriter/BufferedReader |

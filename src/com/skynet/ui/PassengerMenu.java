@@ -45,13 +45,13 @@ public class PassengerMenu {
     private static final DateTimeFormatter DAY = DateTimeFormatter.ofPattern("EEE dd MMM");
     private static final DateTimeFormatter TIME = DateTimeFormatter.ofPattern("HH:mm");
     static final String FLIGHT_HEADER = String.format("%-6s %-22s %-16s  %-5s  %-10s %s",
-            "Flight", "Route", "Departs (IST)", "Time", "Seats", "Fare from");
+            "Flight", "Route", "Departs (IST)", "Time", "Seats", "Base fare");
     static final String TICKET_HEADER = String.format("%-9s %-16s %-6s %-20s %-16s  %-8s %-5s %s",
             "Ticket", "Traveller", "Flight", "Route", "Departs (IST)", "Class", "Seat", "Status");
     private static final String STATUS_HEADER = String.format("%-9s %-16s %-6s %-20s %-16s  %-7s %-6s %-5s %s",
             "Ticket", "Traveller", "Flight", "Route", "Departs (IST)", "Arrives", "Delay", "Seat", "Flight status");
     private static final List<String> OPTIONS = Arrays.asList("My flight status", "Search and book flights",
-            "Book tickets (1 to 6 travellers)", "My tickets", "Cancel a ticket", "Boarding pass", "My account and tier",
+            "Book tickets (1 to 9 travellers)", "My tickets", "Cancel a ticket", "Boarding pass", "My account and tier",
             "Add money to wallet");
 
     private final BookingAndGateService service;
@@ -144,7 +144,8 @@ public class PassengerMenu {
     static String ticketLine(Ticket t) {
         return String.format("%-9s %-16s %-6s %-20s %s  %-8s %-5s %s", t.getTicketId(), t.getTraveller(),
                 t.getFlight().getFlightId(), t.getFlight().getRoute(), t.getFlight().getActualDeparture().format(WHEN),
-                t.getFareClass(), t.getSeat() == null ? "-" : t.getSeat(), t.getStatus());
+                t.getFareClass(), t.getSeat() == null ? "-" : t.getSeat(),
+                t.getStatus() == TicketStatus.STANDBY && !t.getFlight().isBookable() ? "NOT FLOWN" : t.getStatus());
     }
 
     // From, To and Date are each picked from a list or left as "Any"
@@ -170,7 +171,7 @@ public class PassengerMenu {
         return choice == null || choice.equals("Any") ? null : choice;
     }
 
-    // one booking for 1-6 travellers; the passenger pays for all and each traveller gets their own ticket
+    // one booking for 1-9 travellers (the usual airline limit); the passenger pays for all and each traveller gets their own ticket
     static void book(BookingAndGateService service, Passenger passenger, Flight chosen) {
         Flight flight = chosen != null ? chosen
                 : pick("Choose a flight", FLIGHT_HEADER, service.getBookableFlights(), PassengerMenu::flightLine);
@@ -200,8 +201,13 @@ public class PassengerMenu {
                 return;
             }
             double fare = service.quote(passenger, flight, fareClass);
-            if (!confirm(String.format("  Book %d ticket(s) on %s for Rs.%,.2f?", travellers.size(),
-                    flight.getFlightId(), fare * travellers.size()))) {
+            long seated = seats.stream().filter(seat -> seat != null).count();
+            String cost = String.format("Rs.%,.2f now", fare * seated);
+            if (seated < travellers.size()) {
+                cost += String.format(" + Rs.%,.2f for the %d on standby, only if they get a seat", fare
+                        * (travellers.size() - seated), travellers.size() - seated);
+            }
+            if (!confirm(String.format("  Book %d ticket(s) on %s: %s?", travellers.size(), flight.getFlightId(), cost))) {
                 System.out.println("  Nothing was booked. Chosen seats stay held for you until the timer ends.");
                 return;
             }
@@ -232,13 +238,16 @@ public class PassengerMenu {
         for (int i = 1; i <= count; i++) {
             String name = i == 1 ? readText("  Traveller 1 name (0 = back)", passenger.getName())
                     : readText("  Traveller " + i + " name (0 = back): ");
-            name = name.replace(",", " ").trim();
+            name = name.trim().replaceAll("\\s+", " ");
             if (name.equals("0")) {
                 return null;
             }
             String finalName = name;
-            if (name.length() > 40 || names.stream().anyMatch(finalName::equalsIgnoreCase)) {
-                System.out.println(red("  Use a different name of at most 40 characters."));
+            if (!Passenger.isValidName(name)) {
+                System.out.println(red("  " + Passenger.NAME_RULE));
+                i--;
+            } else if (names.stream().anyMatch(finalName::equalsIgnoreCase)) {
+                System.out.println(red("  " + name + " is already in this booking."));
                 i--;
             } else if (service.hasTicket(passenger, flight, name)) {
                 System.out.println(red("  " + name + " already has a ticket on " + flight.getFlightId()
@@ -270,10 +279,8 @@ public class PassengerMenu {
                 seats.add(null);
                 continue;
             }
-            Set<String> blocked = new HashSet<>(taken);
-            blocked.addAll(chosen);
             String firstFree = free.stream().filter(s -> !chosen.contains(s)).findFirst().orElse(null);
-            String seat = SeatMapPrinter.choose(flight, blocked, held, firstFree, travellers.get(i));
+            String seat = SeatMapPrinter.choose(flight, taken, held, chosen, firstFree, travellers.get(i));
             if (seat == null) {
                 return null;
             }
@@ -328,8 +335,9 @@ public class PassengerMenu {
     }
 
     // after a failed save, reload from MySQL so memory matches the database
-    static void handleDatabaseError(BookingAndGateService service, DatabaseException e) {
-        System.out.println(red("  DATABASE ERROR: " + e.getMessage() + ". Nothing was saved."));
+    public static void handleDatabaseError(BookingAndGateService service, DatabaseException e) {
+        System.out.println(red("  DATABASE ERROR: " + e.getMessage() + ". The last step may not be saved;"
+                + " data is reloaded from MySQL, so check it again."));
         try {
             service.refresh();
         } catch (DatabaseException again) {

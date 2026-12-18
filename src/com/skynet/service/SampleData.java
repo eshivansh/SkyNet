@@ -4,11 +4,15 @@ import com.skynet.enums.FareClass;
 import com.skynet.exception.FlightOverbookedException;
 import com.skynet.exception.InsufficientWalletBalanceException;
 import com.skynet.model.Flight;
+import com.skynet.model.Passenger;
 import com.skynet.model.Ticket;
 
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.temporal.ChronoUnit;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.List;
 
 // demo data dated from today, covering every flight status, standby, refunds and tiers
 public final class SampleData {
@@ -18,22 +22,22 @@ public final class SampleData {
 
     public static void load(BookingAndGateService service) {
         LocalDateTime hour = LocalDateTime.now().truncatedTo(ChronoUnit.HOURS);
-        flight(service, "SN101", "Delhi", "Mumbai", 6, 4500, hour.plusHours(2), 130);
-        flight(service, "SN102", "Mumbai", "Bengaluru", 12, 3800, hour.plusHours(4), 105);
-        flight(service, "SN103", "Bengaluru", "Kolkata", 12, 5200, day(1, 6, 0), 150);
-        flight(service, "SN104", "Chennai", "Delhi", 12, 6000, day(1, 9, 15), 170);
-        flight(service, "SN105", "Delhi", "Goa", 12, 5000, day(1, 18, 30), 150);
-        flight(service, "SN106", "Kolkata", "Delhi", 6, 4800, day(2, 6, 40), 140);
-        flight(service, "SN107", "Mumbai", "Goa", 6, 3200, day(2, 7, 0), 75);
-        flight(service, "SN108", "Delhi", "Mumbai", 12, 4500, day(2, 20, 45), 130);
-        flight(service, "SN109", "Hyderabad", "Chennai", 12, 3500, day(3, 11, 10), 80);
-        flight(service, "SN110", "Pune", "Delhi", 12, 4200, day(3, 15, 30), 125);
-        flight(service, "SN111", "Jaipur", "Mumbai", 12, 3900, day(4, 9, 0), 110);
-        flight(service, "SN112", "Delhi", "Hyderabad", 12, 4700, day(5, 13, 20), 135);
-        flight(service, "SN113", "Kochi", "Bengaluru", 6, 2900, day(6, 8, 15), 70);
-        flight(service, "SN114", "Ahmedabad", "Delhi", 12, 3600, day(8, 19, 0), 95);
-        flight(service, "SN115", "Goa", "Mumbai", 12, 3100, day(10, 10, 30), 75);
-        flight(service, "SN116", "Lucknow", "Kolkata", 12, 4100, day(15, 7, 45), 105);
+        flight(service, "SN101", "Delhi", "Mumbai", 60, 4500, hour.plusHours(2), 130);
+        flight(service, "SN102", "Mumbai", "Bengaluru", 60, 3800, hour.plusHours(4), 105);
+        flight(service, "SN103", "Bengaluru", "Kolkata", 60, 5200, day(1, 6, 0), 150);
+        flight(service, "SN104", "Chennai", "Delhi", 60, 6000, day(1, 9, 15), 170);
+        flight(service, "SN105", "Delhi", "Goa", 60, 5000, day(1, 18, 30), 150);
+        flight(service, "SN106", "Kolkata", "Delhi", 60, 4800, day(2, 6, 40), 140);
+        flight(service, "SN107", "Mumbai", "Goa", 60, 3200, day(2, 7, 0), 75);
+        flight(service, "SN108", "Delhi", "Mumbai", 60, 4500, day(2, 20, 45), 130);
+        flight(service, "SN109", "Hyderabad", "Chennai", 60, 3500, day(3, 11, 10), 80);
+        flight(service, "SN110", "Pune", "Delhi", 60, 4200, day(3, 15, 30), 125);
+        flight(service, "SN111", "Jaipur", "Mumbai", 60, 3900, day(4, 9, 0), 110);
+        flight(service, "SN112", "Delhi", "Hyderabad", 60, 4700, day(5, 13, 20), 135);
+        flight(service, "SN113", "Kochi", "Bengaluru", 60, 2900, day(6, 8, 15), 70);
+        flight(service, "SN114", "Ahmedabad", "Delhi", 60, 3600, day(8, 19, 0), 95);
+        flight(service, "SN115", "Goa", "Mumbai", 60, 3100, day(10, 10, 30), 75);
+        flight(service, "SN116", "Lucknow", "Kolkata", 60, 4100, day(15, 7, 45), 105);
 
         String[][] people = {
             {"Aarav Sharma", "40000", "8000"}, {"Priya Verma", "90000", "120000"},
@@ -52,6 +56,11 @@ public final class SampleData {
         for (String[] p : people) {
             service.registerPassenger(p[0], Double.parseDouble(p[1]), Double.parseDouble(p[2]));
         }
+
+        // a tour company books big groups, so two flights fill up and need a standby list
+        Passenger agency = service.registerPassenger("Skyline Tours", 1_500_000, 0);
+        groups(service, agency, "SN101", 54);
+        groups(service, agency, "SN106", 54);
 
         // SN101 is sold out with a standby list; P109 cannot afford it
         book(service, "SN101", FareClass.ECONOMY, 101, 103, 105, 113, 118, 121, 110, 104, 112, 109);
@@ -94,6 +103,25 @@ public final class SampleData {
                 service.bookTicket("P" + number, flightId, fareClass);
             } catch (FlightOverbookedException | InsufficientWalletBalanceException | IllegalStateException e) {
                 // a passenger who cannot book (e.g. low wallet) simply gets no ticket
+            }
+        }
+    }
+
+    // groups of at most 9 travellers with made-up names, like a real tour booking
+    private static void groups(BookingAndGateService service, Passenger payer, String flightId, int travellers) {
+        String[] first = {"Amit", "Bina", "Chetan", "Divya", "Eshan", "Farah", "Gaurav", "Hema", "Imran"};
+        String[] last = {"Bose", "Das", "Ghosh", "Jain", "Khanna", "Lal", "Misra"};
+        Flight flight = service.findFlight(flightId);
+        List<String> names = new ArrayList<>();
+        for (int i = 0; i < travellers; i++) {
+            names.add(first[i % first.length] + " " + last[i / first.length]);
+            if (names.size() == BookingAndGateService.MAX_TRAVELLERS || i == travellers - 1) {
+                try {
+                    service.bookGroup(payer, flight, FareClass.ECONOMY, names, Arrays.asList(new String[names.size()]));
+                } catch (FlightOverbookedException | InsufficientWalletBalanceException e) {
+                    throw new IllegalStateException("Sample data: " + e.getMessage());
+                }
+                names.clear();
             }
         }
     }

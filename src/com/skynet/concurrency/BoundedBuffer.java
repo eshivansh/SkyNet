@@ -7,8 +7,6 @@ import java.util.Queue;
 public class BoundedBuffer<T> {
     private final Queue<T> items = new LinkedList<>();
     private final int capacity;
-    private int producerWaits = 0;
-    private int consumerWaits = 0;
 
     public BoundedBuffer(int capacity) {
         if (capacity <= 0) {
@@ -20,7 +18,6 @@ public class BoundedBuffer<T> {
     public synchronized void put(T item) throws InterruptedException {
         // while, not if: re-check after waking (guarded block)
         while (items.size() == capacity) {
-            producerWaits++;
             System.out.printf("   %-16s queue FULL (%d/%d), waiting...%n",
                     Thread.currentThread().getName(), items.size(), capacity);
             wait();
@@ -31,7 +28,6 @@ public class BoundedBuffer<T> {
 
     public synchronized T take() throws InterruptedException {
         while (items.isEmpty()) {
-            consumerWaits++;
             System.out.printf("   %-16s queue EMPTY, waiting...%n", Thread.currentThread().getName());
             wait();
         }
@@ -40,11 +36,4 @@ public class BoundedBuffer<T> {
         return item;
     }
 
-    public synchronized int getProducerWaits() {
-        return producerWaits;
-    }
-
-    public synchronized int getConsumerWaits() {
-        return consumerWaits;
-    }
 }

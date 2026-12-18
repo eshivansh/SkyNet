@@ -26,6 +26,7 @@ public class BulkBookingProcessor {
     private static final int COUNTERS = 2;
 
     private final BookingAndGateService service;
+    private volatile int skipped;
     private final BoundedBuffer<BookingRequest> queue = new BoundedBuffer<>(QUEUE_CAPACITY);
 
     public BulkBookingProcessor(BookingAndGateService service) {
@@ -56,7 +57,8 @@ public class BulkBookingProcessor {
             }
         }
         pool.shutdown();
-        System.out.printf("%n  Done: %d confirmed, %d on standby, %d rejected.%n", confirmed, standby, rejected);
+        System.out.printf("%n  Done: %d confirmed, %d on standby, %d rejected, %d bad row(s) skipped.%n", confirmed,
+                standby, rejected, skipped);
     }
 
     // producer: one request per valid row, then one STOP per counter
@@ -72,6 +74,7 @@ public class BulkBookingProcessor {
                             FareClass.valueOf(cols[2].trim().toUpperCase())));
                 } catch (ArrayIndexOutOfBoundsException | IllegalArgumentException e) {
                     System.out.println(ConsoleInput.red("  Row " + row + " skipped (bad data): " + line));
+                    skipped++;
                 }
             }
         } catch (IOException e) {

@@ -105,7 +105,16 @@ public class JdbcAirlineStore extends InMemoryAirlineStore {
     @Override
     public void saveHold(SeatHold hold) {
         if (live) {
-            inTransaction(connection -> new FlightDao(connection).saveHold(hold));
+            // checked inside the same transaction, so another copy of the app cannot have taken the seat meanwhile
+            inTransaction(connection -> {
+                FlightDao dao = new FlightDao(connection);
+                for (SeatHold other : dao.findHolds(hold.getFlightId())) {
+                    if (other.getSeat().equals(hold.getSeat()) && !other.isFor(hold.getPassengerId())) {
+                        throw new IllegalStateException("Seat " + hold.getSeat() + " was just held by someone else.");
+                    }
+                }
+                return dao.saveHold(hold);
+            });
         }
         super.saveHold(hold);
     }

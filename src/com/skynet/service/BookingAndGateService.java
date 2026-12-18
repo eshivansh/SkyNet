@@ -32,7 +32,8 @@ import java.util.Set;
 public class BookingAndGateService {
     private static final int REFUND_PERCENT = 90;
     private static final int LATE_REFUND_PERCENT = 50;
-    public static final int MAX_TRAVELLERS = 6;
+    public static final int MAX_TRAVELLERS = 9;
+    public static final double MAX_TOP_UP = 1_000_000;
     private static final int MAX_ACTIVITY = 8;
 
     private final InMemoryAirlineStore store;
@@ -77,8 +78,16 @@ public class BookingAndGateService {
         return "P" + nextPassengerNumber;
     }
 
+    // airlines open sales about a year ahead
+    private static void checkSchedule(LocalDateTime departure) {
+        if (departure.isAfter(LocalDateTime.now().plusDays(365))) {
+            throw new IllegalArgumentException("Flights can be scheduled at most 365 days ahead.");
+        }
+    }
+
     public synchronized Flight addFlight(String flightId, String source, String destination, int seats,
                                          double baseFare, LocalDateTime departure, int durationMinutes) {
+        checkSchedule(departure);
         if (store.findFlight(flightId.trim().toUpperCase()) != null) {
             throw new IllegalArgumentException("Flight " + flightId + " already exists.");
         }
@@ -88,7 +97,16 @@ public class BookingAndGateService {
         return flight;
     }
 
+    // everything is checked before the first change, so a bad value never leaves a half-updated flight
     public synchronized void updateFlight(Flight flight, LocalDateTime departure, int delayMinutes, double baseFare) {
+        checkSchedule(departure);
+        if (delayMinutes < 0 || delayMinutes > Flight.MAX_DELAY) {
+            throw new IllegalArgumentException("Delay must be 0 to " + Flight.MAX_DELAY + " minutes.");
+        }
+        if (!(baseFare >= Flight.MIN_FARE && baseFare <= Flight.MAX_FARE)) {
+            throw new IllegalArgumentException(String.format("Fare must be Rs.%,.0f to Rs.%,.0f.",
+                    Flight.MIN_FARE, Flight.MAX_FARE));
+        }
         flight.setDeparture(departure);
         flight.setDelayMinutes(delayMinutes);
         flight.setBaseFare(baseFare);
@@ -197,8 +215,8 @@ public class BookingAndGateService {
         }
         Set<String> names = new HashSet<>();
         for (String name : travellers) {
-            if (name.trim().isEmpty() || name.length() > 40 || name.contains(",")) {
-                throw new IllegalArgumentException("Traveller names must be 1 to 40 characters without commas.");
+            if (!Passenger.isValidName(name)) {
+                throw new IllegalArgumentException(name + ": " + Passenger.NAME_RULE);
             }
             if (!names.add(name.trim().toLowerCase())) {
                 throw new IllegalArgumentException(name + " is listed twice.");
@@ -231,6 +249,7 @@ public class BookingAndGateService {
     public synchronized Ticket bookTicket(Passenger passenger, String traveller, Flight flight, FareClass fareClass,
                                           String seatChoice)
             throws FlightOverbookedException, InsufficientWalletBalanceException {
+        traveller = traveller.trim().replaceAll("\\s+", " ");
         checkCanBook(passenger, flight, fareClass, List.of(traveller));
         double fare = quote(passenger, flight, fareClass);
         String seat = null;
@@ -252,13 +271,22 @@ public class BookingAndGateService {
     // a whole group at one price per person, fixed before the first ticket (later seats must not raise it);
     // every seat is checked again first, so either all tickets are made or none
     public synchronized List<Ticket> bookGroup(Passenger passenger, Flight flight, FareClass fareClass,
-                                               List<String> travellers, List<String> seats)
+                                               List<String> names, List<String> seats)
             throws FlightOverbookedException, InsufficientWalletBalanceException {
+        List<String> travellers = new ArrayList<>();
+        names.forEach(n -> travellers.add(n.trim().replaceAll("\\s+", " ")));
         checkCanBook(passenger, flight, fareClass, travellers);
         Set<String> taken = getBookedSeats(flight);
         taken.addAll(getHeldSeats(flight, passenger.getPassengerId()));
         Set<String> chosen = new HashSet<>();
+        if (seats.size() != travellers.size()) {
+            throw new IllegalArgumentException("Give one seat (or none) for each traveller.");
+        }
+        List<String> cabin = SeatLayout.seatsFor(flight.getTotalSeats());
         for (String seat : seats) {
+            if (seat != null && !cabin.contains(seat)) {
+                throw new IllegalArgumentException("There is no seat " + seat + " on " + flight.getFlightId() + ".");
+            }
             if (seat != null && (taken.contains(seat) || !chosen.add(seat))) {
                 throw new IllegalStateException("Seat " + seat + " was taken by someone else while you were choosing."
                         + " Nothing was booked. Please choose again.");
@@ -274,6 +302,7 @@ public class BookingAndGateService {
 
     private Ticket issue(Passenger passenger, String traveller, Flight flight, FareClass fareClass, String seat,
                          double fare) throws FlightOverbookedException {
+        fillFromStandby(flight);
         Ticket ticket;
         // seat free: pay now; no free seat: standby, paid only if promoted
         if (seat == null) {
@@ -337,6 +366,23 @@ public class BookingAndGateService {
         return message;
     }
 
+    // free seats go to people already waiting on standby before anyone new (e.g. after a hold expired)
+    private void fillFromStandby(Flight flight) {
+        List<Ticket> changed = new ArrayList<>();
+        while (!getStandbyQueue(flight.getFlightId()).isEmpty()
+                && firstFreeSeat(flight, "") != null && flight.isBookable()) {
+            Ticket promoted = promoteFromStandby(flight, null);
+            if (promoted == null) {
+                break;
+            }
+            changed.add(promoted);
+            log(promoted.getTicketId() + " PROMOTED from standby");
+        }
+        if (!changed.isEmpty()) {
+            store.updateTickets(changed);
+        }
+    }
+
     // 90% back up to 24 hours before departure, 50% after that; nothing once boarding starts
     public static int refundPercent(Flight flight) {
         boolean late = LocalDateTime.now().isAfter(flight.getActualDeparture().minusHours(24));
@@ -346,6 +392,10 @@ public class BookingAndGateService {
     // best standby passenger who can pay gets the freed seat; the rest stay in the queue
     private Ticket promoteFromStandby(Flight flight, String freedSeat) {
         PriorityQueue<Ticket> standby = getStandbyQueue(flight.getFlightId());
+        // tiers change as people spend, so the heap is rebuilt before the best passenger is taken
+        List<Ticket> waiting = new ArrayList<>(standby);
+        standby.clear();
+        standby.addAll(waiting);
         List<Ticket> skipped = new ArrayList<>();
         Ticket promoted = null;
         while (promoted == null && !standby.isEmpty()) {
@@ -365,20 +415,36 @@ public class BookingAndGateService {
     }
 
     public synchronized double topUpWallet(Passenger passenger, double amount) {
-        if (amount <= 0) {
-            throw new IllegalArgumentException("Amount must be greater than zero.");
+        if (amount <= 0 || amount > MAX_TOP_UP) {
+            throw new IllegalArgumentException(String.format("Amount must be more than 0 and at most Rs.%,.0f.", MAX_TOP_UP));
         }
         passenger.topUp(amount);
         store.updatePassenger(passenger);
+        // a passenger skipped on standby for low money may now get a free seat
+        for (Ticket t : getTicketsOf(passenger, true)) {
+            if (t.getStatus() == TicketStatus.STANDBY) {
+                fillFromStandby(t.getFlight());
+            }
+        }
         log(String.format("Wallet top-up Rs.%,.2f for %s", amount, passenger.getName()));
         return passenger.getWalletBalance();
     }
 
     public synchronized List<String> deletePassenger(Passenger passenger) {
         List<String> messages = new ArrayList<>();
-        for (Ticket t : store.getAllTickets()) {
-            // tickets of flights already flown stay as history and go with the passenger
-            if (t.isActive() && t.getPassenger() == passenger && t.getFlight().isBookable()) {
+        List<Ticket> mine = getTicketsOf(passenger, true);
+        for (Ticket t : mine) {
+            FlightStatus status = t.getFlight().getStatus(LocalDateTime.now());
+            if (status == FlightStatus.BOARDING || status == FlightStatus.DEPARTED) {
+                throw new IllegalStateException(passenger.getName() + " has a ticket on " + t.getFlight().getFlightId()
+                        + ", which is " + status.getLabel().toLowerCase() + ". Delete after it lands.");
+            }
+        }
+        // standby first, so their own standby tickets are not promoted and charged while seats are freed
+        mine.sort((a, b) -> Boolean.compare(a.getStatus() == TicketStatus.CONFIRMED, b.getStatus() == TicketStatus.CONFIRMED));
+        for (Ticket t : mine) {
+            getStandbyQueue(t.getFlight().getFlightId()).remove(t);
+            if (t.getFlight().isBookable()) {
                 messages.add(cancelTicket(t));
             }
         }
@@ -454,7 +520,7 @@ public class BookingAndGateService {
     public synchronized List<Ticket> getTicketsOf(Passenger passenger, boolean activeOnly) {
         List<Ticket> result = new ArrayList<>();
         for (Ticket t : store.getAllTickets()) {
-            if (t.getPassenger() == passenger && (!activeOnly || t.isActive())) {
+            if (t.getPassenger() == passenger && (!activeOnly || isOpen(t))) {
                 result.add(t);
             }
         }
@@ -464,11 +530,16 @@ public class BookingAndGateService {
     public synchronized List<Ticket> getActiveTickets(TicketStatus status) {
         List<Ticket> result = new ArrayList<>();
         for (Ticket t : store.getAllTickets()) {
-            if (t.isActive() && (status == null || t.getStatus() == status)) {
+            if (isOpen(t) && (status == null || t.getStatus() == status)) {
                 result.add(t);
             }
         }
         return result;
+    }
+
+    // a standby ticket ends when sales close; it was never paid, so nothing is refunded
+    private static boolean isOpen(Ticket t) {
+        return t.isActive() && (t.getStatus() != TicketStatus.STANDBY || t.getFlight().isBookable());
     }
 
     public synchronized List<Ticket> getStandbyList(Flight flight) {
@@ -481,10 +552,6 @@ public class BookingAndGateService {
         List<Ticket> confirmed = store.getTicketsForFlight(flight.getFlightId(), TicketStatus.CONFIRMED);
         Collections.sort(confirmed, comparator);
         return new LinkedList<>(confirmed);
-    }
-
-    public synchronized int getStandbyCount(Flight flight) {
-        return getStandbyQueue(flight.getFlightId()).size();
     }
 
     public synchronized List<Flight> getAllFlights() {

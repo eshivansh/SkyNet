@@ -8,9 +8,16 @@ public class Passenger {
     private double walletBalance;
     private double totalSpent;
 
+    public static final String NAME_RULE = "Names start with a letter and use only letters, spaces, dots, apostrophes or hyphens (at most 40).";
+
+    // used for account holders and for every traveller on a ticket
+    public static boolean isValidName(String name) {
+        return name != null && name.trim().length() <= 40 && name.trim().matches("[A-Za-z][A-Za-z .'-]*");
+    }
+
     public Passenger(String passengerId, String name, double walletBalance, double totalSpent) {
-        if (name == null || name.trim().isEmpty() || name.contains(",")) {
-            throw new IllegalArgumentException("Name cannot be empty or contain a comma.");
+        if (!isValidName(name)) {
+            throw new IllegalArgumentException(NAME_RULE);
         }
         if (walletBalance < 0 || totalSpent < 0) {
             throw new IllegalArgumentException("Amounts cannot be negative.");

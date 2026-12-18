@@ -81,8 +81,10 @@ public final class ReportMenu {
 
     private static void fullVsOpen(List<Flight> flights) {
         Map<Boolean, List<String>> split = flights.stream()
+                .filter(Flight::isBookable)
                 .collect(Collectors.partitioningBy(f -> f.getAvailableSeats() == 0,
                         Collectors.mapping(Flight::getFlightId, Collectors.toList())));
+        System.out.println("  Flights still on sale");
         System.out.println("  Full : " + split.get(true));
         System.out.println("  Open : " + split.get(false));
     }
@@ -106,5 +108,4 @@ public final class ReportMenu {
                         () -> System.out.println("  No confirmed tickets yet."));
     }
 
-    // skip() and limit() cut one page out of the list
 }

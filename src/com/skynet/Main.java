@@ -37,6 +37,9 @@ public class Main {
                         System.out.println("  Thank you for flying SkyNet. Goodbye!");
                         return;
                 }
+            } catch (DatabaseException e) {
+                PassengerMenu.handleDatabaseError(service, e);
+                ConsoleInput.pause();
             } catch (IllegalArgumentException | IllegalStateException e) {
                 System.out.println(ConsoleInput.red("  ERROR: " + e.getMessage()));
                 ConsoleInput.pause();
@@ -72,6 +75,11 @@ public class Main {
             if (service.getAllFlights().isEmpty()) {
                 SampleData.load(service);
             }
+        } catch (IllegalArgumentException e) {
+            // a row in MySQL breaks today's rules; better to stop than to run on half the data
+            System.out.println("  Data in MySQL could not be read: " + e.getMessage());
+            System.out.println("  Fix that row, or run DROP DATABASE skynet; to start again with sample data.");
+            System.exit(1);
         }
     }
 }

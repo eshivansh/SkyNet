@@ -17,6 +17,7 @@ import java.io.IOException;
 import java.time.LocalDateTime;
 import java.time.format.DateTimeFormatter;
 import java.time.format.DateTimeParseException;
+import java.time.format.ResolverStyle;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.LinkedHashMap;
@@ -41,7 +42,8 @@ import static com.skynet.ui.PassengerMenu.flightLine;
 // booking counter sees the first 5 options; the admin also manages flights, reports and group files
 public class StaffMenu {
     private static final int COUNTER_OPTIONS = 5;
-    private static final DateTimeFormatter INPUT_TIME = DateTimeFormatter.ofPattern("dd-MM-yyyy HH:mm");
+    private static final DateTimeFormatter INPUT_TIME = DateTimeFormatter.ofPattern("dd-MM-uuuu HH:mm")
+            .withResolverStyle(ResolverStyle.STRICT);
     private static final List<String> OPTIONS = Arrays.asList("Departures board (live)", "Book for a passenger",
             "Cancel a ticket", "Bookings", "Passengers", "Flights", "Reports", "Bulk booking from a file",
             "Recent activity");
@@ -113,15 +115,17 @@ public class StaffMenu {
 
     private void passengers() {
         List<String> options = new ArrayList<>(Arrays.asList("Register a passenger", "Passengers and wallets",
-                "Add money to a wallet"));
+                "Newest 5 passengers", "Add money to a wallet"));
         if (admin) {
             options.add("Delete a passenger");
         }
         switch (menu("Passengers", "Back", options)) {
             case 1: System.out.println(green("  Registered " + registerPassenger(service) + ".")); break;
             case 2: showPaged("Passengers", PASSENGER_HEADER, service.getAllPassengers(), StaffMenu::passengerLine); break;
-            case 3: topUp(); break;
-            case 4: deletePassenger(); break;
+            case 3: showPaged("Newest 5 passengers", PASSENGER_HEADER, service.getRecentPassengers(5),
+                    StaffMenu::passengerLine); break;
+            case 4: topUp(); break;
+            case 5: deletePassenger(); break;
             default: break;
         }
     }
@@ -183,7 +187,8 @@ public class StaffMenu {
                         LinkedHashMap::new, Collectors.toList()));
         List<String> lines = new ArrayList<>();
         for (List<Ticket> group : groups.values()) {
-            if (group.size() < 2) {
+            // a group is 2+ travellers, or one ticket bought for someone else
+            if (group.size() < 2 && group.get(0).getTraveller().equalsIgnoreCase(group.get(0).getPassenger().getName())) {
                 continue;
             }
             Ticket first = group.get(0);
@@ -228,8 +233,16 @@ public class StaffMenu {
     // new passengers start at SILVER; the tier rises as they spend
     public static Passenger registerPassenger(BookingAndGateService service) {
         System.out.println("\n  New passenger " + service.nextPassengerId());
-        String name = readText("  Full name: ");
+        String name = readText("  Full name: ").replaceAll("\\s+", " ");
+        while (!Passenger.isValidName(name)) {
+            System.out.println(red("  " + Passenger.NAME_RULE));
+            name = readText("  Full name: ").replaceAll("\\s+", " ");
+        }
         double wallet = readDouble("  Opening wallet balance (Rs.)", 10000);
+        while (wallet < 0 || wallet > BookingAndGateService.MAX_TOP_UP) {
+            System.out.println(red(String.format("  Enter 0 to Rs.%,.0f.", BookingAndGateService.MAX_TOP_UP)));
+            wallet = readDouble("  Opening wallet balance (Rs.)", 10000);
+        }
         return service.registerPassenger(name, wallet, 0);
     }
 
@@ -242,14 +255,17 @@ public class StaffMenu {
 
     private void addFlight() {
         String id = readText("  Flight ID", service.nextFlightId()).toUpperCase();
-        String from = readText("  From: ");
-        String to = readText("  To: ");
+        while (!id.matches(Flight.ID_PATTERN) || service.findFlight(id) != null) {
+            System.out.println(red("  Use a new ID like " + service.nextFlightId() + " (SN and 3 or 4 digits)."));
+            id = readText("  Flight ID", service.nextFlightId()).toUpperCase();
+        }
+        String from = readCity("  From: ", null);
+        String to = readCity("  To: ", from);
         LocalDateTime departure = readFutureTime("  Departure in IST (dd-MM-yyyy HH:mm)",
                 LocalDateTime.now().plusDays(1).withHour(10).withMinute(0).withSecond(0).withNano(0));
-        int duration = readInt("  Duration in minutes", 120);
-        int seats = readInt("  Seats", 12);
-        double fare = readDouble("  Base economy fare (Rs.)", 4000);
-        Flight flight = service.addFlight(id, from, to, seats, fare, departure, duration);
+        int duration = readInRange("  Duration in minutes", 120, 15, Flight.MAX_DURATION);
+        double fare = readFare(4000);
+        Flight flight = service.addFlight(id, from, to, Flight.MAX_SEATS, fare, departure, duration);
         System.out.println(green("  Added:") + "\n  " + FLIGHT_HEADER + "\n  " + flightLine(flight));
     }
 
@@ -259,8 +275,8 @@ public class StaffMenu {
             return;
         }
         LocalDateTime departure = readFutureTime("  Scheduled departure in IST (dd-MM-yyyy HH:mm)", flight.getDeparture());
-        int delay = readInt("  Delay in minutes", flight.getDelayMinutes());
-        double fare = readDouble("  Base economy fare (Rs.)", flight.getBaseFare());
+        int delay = readInRange("  Delay in minutes", flight.getDelayMinutes(), 0, Flight.MAX_DELAY);
+        double fare = readFare(flight.getBaseFare());
         service.updateFlight(flight, departure, delay, fare);
         System.out.println(green("  Updated:") + "\n  " + FLIGHT_HEADER + "\n  " + flightLine(flight));
     }
@@ -313,16 +329,47 @@ public class StaffMenu {
                 + board.getPriority() + ", state=" + board.getState());
     }
 
+    private static String readCity(String prompt, String notSameAs) {
+        while (true) {
+            String city = readText(prompt).replaceAll("\\s+", " ");
+            if (!Passenger.isValidName(city)) {
+                System.out.println(red("  City names use letters only."));
+            } else if (city.equalsIgnoreCase(notSameAs)) {
+                System.out.println(red("  From and To must be different."));
+            } else {
+                return city;
+            }
+        }
+    }
+
+    private static int readInRange(String prompt, int defaultValue, int min, int max) {
+        int value = readInt(prompt, defaultValue);
+        while (value < min || value > max) {
+            System.out.println(red("  Enter " + min + " to " + max + "."));
+            value = readInt(prompt, defaultValue);
+        }
+        return value;
+    }
+
+    private static double readFare(double defaultValue) {
+        double fare = readDouble("  Base economy fare (Rs.)", defaultValue);
+        while (fare < Flight.MIN_FARE || fare > Flight.MAX_FARE) {
+            System.out.println(red(String.format("  Enter Rs.%,.0f to Rs.%,.0f.", Flight.MIN_FARE, Flight.MAX_FARE)));
+            fare = readDouble("  Base economy fare (Rs.)", defaultValue);
+        }
+        return fare;
+    }
+
     private static LocalDateTime readFutureTime(String prompt, LocalDateTime defaultValue) {
         while (true) {
             try {
                 LocalDateTime time = LocalDateTime.parse(readText(prompt, defaultValue.format(INPUT_TIME)), INPUT_TIME);
-                if (time.isAfter(LocalDateTime.now())) {
+                if (time.isAfter(LocalDateTime.now()) && time.isBefore(LocalDateTime.now().plusDays(365))) {
                     return time;
                 }
-                System.out.println(red("  The time must be in the future."));
+                System.out.println(red("  The time must be in the future and within 365 days."));
             } catch (DateTimeParseException e) {
-                System.out.println(red("  Use the format dd-MM-yyyy HH:mm, for example 25-12-2026 09:30."));
+                System.out.println(red("  Use a real date as dd-MM-yyyy HH:mm, for example 25-12-2026 09:30."));
             }
         }
     }

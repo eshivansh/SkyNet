@@ -19,16 +19,28 @@ public class Flight {
     private boolean cancelled;
     private int availableSeats;
 
+    public static final String ID_PATTERN = "SN\\d{3,4}";
+    // every plane has the same cabin: 10 rows of seats A-F
+    public static final int MAX_SEATS = 60;
+    public static final int MAX_DURATION = 20 * 60;
+    public static final int MAX_DELAY = 24 * 60;
+    public static final double MIN_FARE = 500;
+    public static final double MAX_FARE = 100_000;
+
     public Flight(String flightId, String source, String destination, int totalSeats, double baseFare,
                   LocalDateTime departure, int durationMinutes) {
-        if (flightId == null || flightId.trim().isEmpty()) {
-            throw new IllegalArgumentException("Flight ID cannot be empty.");
+        if (flightId == null || !flightId.trim().toUpperCase().matches(ID_PATTERN)) {
+            throw new IllegalArgumentException("Flight ID must look like SN101.");
         }
         if (source.trim().equalsIgnoreCase(destination.trim())) {
             throw new IllegalArgumentException("Source and destination cannot be the same.");
         }
-        if (totalSeats <= 0 || baseFare <= 0 || durationMinutes <= 0) {
-            throw new IllegalArgumentException("Seats, fare and duration must be greater than zero.");
+        if (totalSeats < 1 || totalSeats > MAX_SEATS || durationMinutes < 1 || durationMinutes > MAX_DURATION) {
+            throw new IllegalArgumentException("Seats must be 1 to " + MAX_SEATS + " and duration 1 to "
+                    + MAX_DURATION + " minutes.");
+        }
+        if (!(baseFare >= MIN_FARE && baseFare <= MAX_FARE)) {
+            throw new IllegalArgumentException(String.format("Fare must be Rs.%,.0f to Rs.%,.0f.", MIN_FARE, MAX_FARE));
         }
         this.flightId = flightId.trim().toUpperCase();
         this.source = source.trim();
@@ -80,8 +92,9 @@ public class Flight {
         return getAvailableSeats() * 5 <= totalSeats;
     }
 
+    // airlines overbook by about 10%, so standby is capped at a tenth of the seats (at least 3)
     public int getStandbyLimit() {
-        return totalSeats;
+        return Math.max(3, totalSeats / 10);
     }
 
     public LocalDateTime getActualDeparture() {
@@ -139,8 +152,8 @@ public class Flight {
     }
 
     public void setBaseFare(double baseFare) {
-        if (baseFare <= 0) {
-            throw new IllegalArgumentException("Fare must be greater than zero.");
+        if (!(baseFare >= MIN_FARE && baseFare <= MAX_FARE)) {
+            throw new IllegalArgumentException(String.format("Fare must be Rs.%,.0f to Rs.%,.0f.", MIN_FARE, MAX_FARE));
         }
         this.baseFare = baseFare;
     }

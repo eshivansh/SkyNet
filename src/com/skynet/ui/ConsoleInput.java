@@ -105,7 +105,13 @@ public final class ConsoleInput {
     public static double readDouble(String prompt, double defaultValue) {
         while (true) {
             try {
-                return Double.parseDouble(readText(prompt, String.valueOf(defaultValue)));
+                String shown = defaultValue == Math.rint(defaultValue) ? String.valueOf((long) defaultValue)
+                        : String.valueOf(defaultValue);
+                double value = Double.parseDouble(readText(prompt, shown));
+                if (Double.isFinite(value)) {
+                    return value;
+                }
+                System.out.println(red("  Please enter a normal number."));
             } catch (NumberFormatException e) {
                 System.out.println(red("  Please enter a number."));
             }
@@ -114,7 +120,16 @@ public final class ConsoleInput {
 
     // Enter means yes
     public static boolean confirm(String prompt) {
-        return !readText(prompt + " (Y/N)", "Y").equalsIgnoreCase("N");
+        while (true) {
+            String answer = readText(prompt + " (Y/N)", "Y").toLowerCase();
+            if (answer.equals("y") || answer.equals("yes")) {
+                return true;
+            }
+            if (answer.equals("n") || answer.equals("no")) {
+                return false;
+            }
+            System.out.println(red("  Please answer Y or N."));
+        }
     }
 
     // ---------- lists: arrow keys or numbers, 10 per page ----------
@@ -253,6 +268,7 @@ public final class ConsoleInput {
         String typed = "";
         int drawn = 0;
         String shown = "";
+        boolean finished = false;
         Attributes saved = terminal.enterRawMode();
         try {
             while (true) {
@@ -278,6 +294,9 @@ public final class ConsoleInput {
                     drawn = redraw(drawn, text);
                     shown = text;
                 }
+                if (finished) {
+                    return cursor;
+                }
 
                 Key key = readKey();
                 int lastPage = pages(lines.size()) - 1;
@@ -289,11 +308,15 @@ public final class ConsoleInput {
                     int number = Integer.parseInt(typed);
                     if (number >= 1 && number <= lines.size()) {
                         cursor = number - 1;
-                        if (number * 10 > lines.size()) {
-                            return cursor;
-                        }
+                        // no longer number can follow, so take it now (after showing the highlight on it)
+                        finished = number * 10 > lines.size();
                     } else {
                         typed = String.valueOf((char) lastChar);
+                        int single = lastChar - '0';
+                        if (single >= 1 && single <= lines.size()) {
+                            cursor = single - 1;
+                            finished = single * 10 > lines.size();
+                        }
                     }
                     continue;
                 }
