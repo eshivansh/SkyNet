@@ -34,7 +34,7 @@ public class BookingAndGateService {
     private static final int LATE_REFUND_PERCENT = 50;
     public static final int MAX_TRAVELLERS = 9;
     public static final double MAX_TOP_UP = 1_000_000;
-    private static final int MAX_ACTIVITY = 8;
+    private static final int MAX_ACTIVITY = 50;
 
     private final InMemoryAirlineStore store;
     private final TicketPriorityComparator comparator = new TicketPriorityComparator();
