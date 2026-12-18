@@ -1,5 +1,5 @@
 #!/bin/sh
-# Compiles SkyNet and runs it with the MySQL JDBC driver on the classpath.
+# Compiles SkyNet and runs it with the jars in lib (MySQL driver, JLine) on the classpath.
 rm -rf out
-javac -encoding UTF-8 -d out $(find src -name "*.java") || exit 1
+javac --release 11 -encoding UTF-8 -cp "lib/*" -d out $(find src -name "*.java") || exit 1
 java -cp "out:lib/*" com.skynet.Main

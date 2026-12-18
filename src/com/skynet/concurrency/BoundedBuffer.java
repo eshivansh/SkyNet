@@ -3,16 +3,12 @@ package com.skynet.concurrency;
 import java.util.LinkedList;
 import java.util.Queue;
 
-/**
- * A fixed-size queue shared by producer threads (travel agents) and consumer threads
- * (booking counters). put() waits while the queue is full, take() waits while it is empty.
- * Both methods are synchronized, so wait() and notifyAll() are called while holding the lock.
- */
+// fixed-size queue: put() waits while full, take() waits while empty (wait/notifyAll)
 public class BoundedBuffer<T> {
     private final Queue<T> items = new LinkedList<>();
     private final int capacity;
-    private int producerWaits = 0;   // how often an agent found the queue full
-    private int consumerWaits = 0;   // how often a counter found the queue empty
+    private int producerWaits = 0;
+    private int consumerWaits = 0;
 
     public BoundedBuffer(int capacity) {
         if (capacity <= 0) {
@@ -21,20 +17,18 @@ public class BoundedBuffer<T> {
         this.capacity = capacity;
     }
 
-    /** Called by a producer. Blocks while the queue is full. */
     public synchronized void put(T item) throws InterruptedException {
-        // a while loop, not an if: after waking up the queue may be full again (guarded block)
+        // while, not if: re-check after waking (guarded block)
         while (items.size() == capacity) {
             producerWaits++;
             System.out.printf("   %-16s queue FULL (%d/%d), waiting...%n",
                     Thread.currentThread().getName(), items.size(), capacity);
-            wait();   // releases the lock until another thread calls notifyAll()
+            wait();
         }
         items.add(item);
-        notifyAll();  // wake up counters waiting for work
+        notifyAll();
     }
 
-    /** Called by a consumer. Blocks while the queue is empty. */
     public synchronized T take() throws InterruptedException {
         while (items.isEmpty()) {
             consumerWaits++;
@@ -42,7 +36,7 @@ public class BoundedBuffer<T> {
             wait();
         }
         T item = items.poll();
-        notifyAll();  // wake up agents waiting for space
+        notifyAll();
         return item;
     }
 

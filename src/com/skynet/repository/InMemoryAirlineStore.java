@@ -4,6 +4,7 @@ import com.skynet.db.BookingRecord;
 import com.skynet.enums.TicketStatus;
 import com.skynet.model.Flight;
 import com.skynet.model.Passenger;
+import com.skynet.model.SeatHold;
 import com.skynet.model.Ticket;
 
 import java.util.ArrayList;
@@ -13,24 +14,20 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.ListIterator;
 import java.util.Map;
-import java.util.Optional;
 import java.util.TreeMap;
 
-/**
- * Keeps flights, passengers and tickets in Java collections. JdbcAirlineStore extends it and also
- * saves every change in MySQL; without MySQL this class is used on its own.
- */
 public class InMemoryAirlineStore {
-    // passenger ID -> passenger, for fast lookup
     private final Map<String, Passenger> passengers = new HashMap<>();
-    // passengers in the order they were registered
     private final List<Passenger> passengerList = new ArrayList<>();
-    // TreeMap keeps the flights sorted by ID
     private final Map<String, Flight> flights = new TreeMap<>();
-    // LinkedHashMap keeps the tickets in booking order
     private final Map<String, Ticket> tickets = new LinkedHashMap<>();
+    private final Map<String, SeatHold> holds = new HashMap<>();
 
     public void addFlight(Flight flight) {
+        flights.put(flight.getFlightId(), flight);
+    }
+
+    public void updateFlight(Flight flight) {
         flights.put(flight.getFlightId(), flight);
     }
 
@@ -47,26 +44,19 @@ public class InMemoryAirlineStore {
         passengerList.add(passenger);
     }
 
+    public void updatePassenger(Passenger passenger) {
+        passengers.put(passenger.getPassengerId(), passenger);
+    }
+
     public Passenger findPassenger(String passengerId) {
         return passengers.get(passengerId);
     }
 
-    public Optional<Passenger> lookupPassenger(String passengerId) {
-        return Optional.ofNullable(passengers.get(passengerId));
-    }
-
-    /** Sets the wallet to newBalance by adding the difference. */
-    public void updateWallet(Passenger passenger, double newBalance) {
-        passenger.credit(newBalance - passenger.getWalletBalance());
-    }
-
-    /** Also forgets the passenger's tickets, like ON DELETE CASCADE does in MySQL. */
     public void removePassenger(String passengerId) {
         passengerList.remove(passengers.remove(passengerId));
         tickets.values().removeIf(t -> t.getPassenger().getPassengerId().equals(passengerId));
     }
 
-    /** A copy, filled with a ListIterator, so callers cannot change the store's own list. */
     public List<Passenger> getAllPassengers() {
         List<Passenger> result = new ArrayList<>();
         ListIterator<Passenger> it = passengerList.listIterator();
@@ -76,7 +66,6 @@ public class InMemoryAirlineStore {
         return result;
     }
 
-    /** The most recently registered passengers, newest first (the ListIterator walks backwards). */
     public List<Passenger> getRecentPassengers(int count) {
         List<Passenger> result = new ArrayList<>();
         ListIterator<Passenger> it = passengerList.listIterator(passengerList.size());
@@ -90,7 +79,6 @@ public class InMemoryAirlineStore {
         tickets.put(ticket.getTicketId(), ticket);
     }
 
-    /** Called after tickets changed status or seat. The objects are already changed; the JDBC store saves them. */
     public void updateTickets(List<Ticket> changed) {
         for (Ticket ticket : changed) {
             tickets.put(ticket.getTicketId(), ticket);
@@ -105,7 +93,6 @@ public class InMemoryAirlineStore {
         return new ArrayList<>(tickets.values());
     }
 
-    /** The tickets of one flight that have one status. */
     public List<Ticket> getTicketsForFlight(String flightId, TicketStatus status) {
         List<Ticket> result = new ArrayList<>();
         Iterator<Ticket> it = tickets.values().iterator();
@@ -118,36 +105,50 @@ public class InMemoryAirlineStore {
         return result;
     }
 
-    /** status or passengerId null = no filter. */
-    public List<BookingRecord> findBookings(String status, String passengerId) {
+    public boolean hasActiveTicket(String passengerId, String flightId, String traveller) {
+        for (Ticket ticket : tickets.values()) {
+            if (ticket.isActive() && ticket.getPassenger().getPassengerId().equals(passengerId)
+                    && ticket.getFlight().getFlightId().equals(flightId)
+                    && ticket.getTraveller().equalsIgnoreCase(traveller)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    public List<BookingRecord> findBookings(TicketStatus status) {
         List<BookingRecord> records = new ArrayList<>();
         for (Ticket t : tickets.values()) {
-            if ((status == null || t.getStatus().name().equals(status))
-                    && (passengerId == null || t.getPassenger().getPassengerId().equals(passengerId))) {
+            if (status == null || t.getStatus() == status) {
                 records.add(new BookingRecord(t));
             }
         }
         return records;
     }
 
-    /** Hooks for the JDBC store, which saves blocked seats in MySQL. */
-    public void blockSeat(Flight flight, String seat) {
-        // the blocked seat is already kept in the Flight object
+    // live holds of one flight; expired ones are dropped here
+    public List<SeatHold> getHolds(String flightId) {
+        holds.values().removeIf(SeatHold::isExpired);
+        List<SeatHold> result = new ArrayList<>();
+        for (SeatHold h : holds.values()) {
+            if (h.getFlightId().equals(flightId)) {
+                result.add(h);
+            }
+        }
+        return result;
     }
 
-    public void unblockSeat(Flight flight, String seat, Ticket promoted) {
-        // the change is already in the Flight and Ticket objects
+    public void saveHold(SeatHold hold) {
+        holds.put(hold.getFlightId() + ":" + hold.getSeat(), hold);
     }
 
-    /** Reads the data again. Nothing to do in memory; the JDBC store reloads it from MySQL. */
+    public void removeHold(String flightId, String seat) {
+        holds.remove(flightId + ":" + seat);
+    }
+
     public void reload() {
-        // the data is already in memory
     }
 
-    /**
-     * Swaps in freshly loaded data. It fills the collections directly: calling addFlight() and the
-     * other add methods here would make the JDBC store insert the same rows into MySQL again.
-     */
     protected void replaceAll(List<Flight> newFlights, List<Passenger> newPassengers, List<Ticket> newTickets) {
         flights.clear();
         passengers.clear();
@@ -163,19 +164,5 @@ public class InMemoryAirlineStore {
         for (Ticket t : newTickets) {
             tickets.put(t.getTicketId(), t);
         }
-    }
-
-    /** A passenger may hold only one active ticket per flight. */
-    public boolean hasActiveTicket(String passengerId, String flightId) {
-        Iterator<Ticket> it = tickets.values().iterator();
-        while (it.hasNext()) {
-            Ticket ticket = it.next();
-            if (ticket.isActive()
-                    && ticket.getPassenger().getPassengerId().equals(passengerId)
-                    && ticket.getFlight().getFlightId().equals(flightId)) {
-                return true;
-            }
-        }
-        return false;
     }
 }

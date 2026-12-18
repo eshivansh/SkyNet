@@ -2,10 +2,7 @@ package com.skynet.model;
 
 import com.skynet.enums.FareClass;
 
-/**
- * One booking that a travel agent hands to a booking counter in the booking-counter simulation.
- * The special STOP request tells a counter thread that no more work will come.
- */
+// one request from a travel agent to a counter; STOP ends a counter thread
 public class BookingRequest {
     public static final BookingRequest STOP = new BookingRequest(null, null, null);
 
@@ -19,7 +16,6 @@ public class BookingRequest {
         this.fareClass = fareClass;
     }
 
-    /** Compared by reference (==): only the one STOP object is a stop signal. */
     public boolean isStopSignal() {
         return this == STOP;
     }

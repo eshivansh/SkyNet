@@ -1,5 +1,6 @@
 # compiled classes
 out/
+out-test/
 *.class
 
 # IDE files
@@ -19,4 +20,4 @@ Thumbs.db
 db.properties
 
 # files the app writes at runtime
-data/boarding-passes/
+data/

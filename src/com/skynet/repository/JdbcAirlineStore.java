@@ -6,104 +6,66 @@ import com.skynet.db.FlightDao;
 import com.skynet.db.PassengerDao;
 import com.skynet.db.SchemaManager;
 import com.skynet.db.TicketDao;
+import com.skynet.enums.TicketStatus;
 import com.skynet.exception.DatabaseException;
 import com.skynet.model.Flight;
 import com.skynet.model.Passenger;
+import com.skynet.model.SeatHold;
 import com.skynet.model.Ticket;
 
 import java.io.FileNotFoundException;
 import java.io.IOException;
 import java.sql.Connection;
 import java.sql.SQLException;
-import java.util.HashMap;
 import java.util.List;
-import java.util.Map;
-import java.util.Optional;
 
-/**
- * Keeps the in-memory collections and the MySQL tables the same. Every change is written to MySQL
- * first, in a transaction, and reload() reads the tables back into memory.
- * Until setLive(true) or saveAll() is called it works in memory only.
- */
+// write-through: each change goes to MySQL first, then into memory
 public class JdbcAirlineStore extends InMemoryAirlineStore {
 
-    /** A piece of database work that may throw SQLException; inTransaction() runs it. */
-    @FunctionalInterface
     private interface SqlWork<T> {
         T run(Connection connection) throws SQLException;
     }
 
-    private DatabaseConnection database = null;
-    // false until the data is loaded from or saved to MySQL; until then nothing is written to MySQL
+    private DatabaseConnection database;
     private boolean live = false;
 
-    /** Reads db.properties, connects and creates any missing tables. Throws DatabaseException if MySQL is down. */
     public void connect() {
-        DatabaseConnection candidate = database == null ? readConfig() : database;
-        try (Connection connection = candidate.getConnection()) {
-            SchemaManager.createTables(connection);
-        } catch (SQLException e) {
-            throw new DatabaseException(e);
-        }
-        database = candidate;
-    }
-
-    /** Turns each start-up problem into a clear message. */
-    private static DatabaseConnection readConfig() {
         try {
-            return new DatabaseConnection();
+            database = new DatabaseConnection();
         } catch (FileNotFoundException e) {
             throw new DatabaseException(DatabaseConnection.CONFIG_FILE + " not found. Copy db.properties.example to "
                     + DatabaseConnection.CONFIG_FILE + " and put your MySQL user and password in it.");
         } catch (IOException e) {
             throw new DatabaseException("Could not read " + DatabaseConnection.CONFIG_FILE + ": " + e.getMessage());
         } catch (ClassNotFoundException e) {
-            throw new DatabaseException("MySQL JDBC driver (" + DatabaseConnection.DRIVER_CLASS + ") is not on the"
-                    + " classpath. Start the app with run.bat / run.sh, or add lib/mysql-connector-j-*.jar to -cp.");
+            throw new DatabaseException("MySQL driver not found. Start the app with run.bat or run.sh.");
         }
+        inTransaction(connection -> {
+            SchemaManager.createTables(connection);
+            return null;
+        });
     }
 
     public boolean isLive() {
         return live;
     }
 
-    public void setLive(boolean live) {
-        this.live = live;
+    public boolean isDatabaseEmpty() {
+        return inTransaction(SchemaManager::isEmpty);
     }
 
-    /** For the screens that run their own queries (booking totals, name search). */
-    public Connection openConnection() {
-        try {
-            return database.getConnection();
-        } catch (SQLException e) {
-            throw new DatabaseException(e);
-        }
+    public void goLive() {
+        live = true;
+        reload();
     }
 
-    /** Rows in each table; empty tables mean this is the first run. */
-    public Map<String, Integer> countRows() {
-        return inTransaction(connection -> {
-            Map<String, Integer> counts = new HashMap<>();
-            for (String table : SchemaManager.TABLES) {
-                counts.put(table, SchemaManager.countRows(connection, table));
-            }
-            return counts;
-        });
-    }
-
-    /** Loads every table into memory, so changes made by another copy of the app are seen too. */
     @Override
     public void reload() {
         if (!live) {
             return;
         }
         inTransaction(connection -> {
-            FlightDao flightDao = new FlightDao(connection);
-            List<Flight> flights = flightDao.findAll();
-            Map<String, List<String>> blocked = flightDao.findBlockedSeats();
-            for (Flight f : flights) {
-                blocked.getOrDefault(f.getFlightId(), List.of()).forEach(f::blockSeat);
-            }
+            List<Flight> flights = new FlightDao(connection).findAll();
             List<Passenger> passengers = new PassengerDao(connection).findAll();
             List<Ticket> tickets = new TicketDao(connection).findAll(passengers, flights);
             replaceAll(flights, passengers, tickets);
@@ -111,16 +73,12 @@ public class JdbcAirlineStore extends InMemoryAirlineStore {
         });
     }
 
-    /** Replaces everything in the tables with the data in memory, in one transaction. */
     public void saveAll() {
         inTransaction(connection -> {
             SchemaManager.clearTables(connection);
             FlightDao flightDao = new FlightDao(connection);
             for (Flight f : getAllFlights()) {
                 flightDao.insert(f);
-                for (String seat : f.getBlockedSeats()) {
-                    flightDao.insertBlockedSeat(f.getFlightId(), seat);
-                }
             }
             PassengerDao passengerDao = new PassengerDao(connection);
             for (Passenger p : getAllPassengers()) {
@@ -135,13 +93,45 @@ public class JdbcAirlineStore extends InMemoryAirlineStore {
         live = true;
     }
 
-    // ---- Write-through: each change goes to MySQL first. Memory is changed only if that worked. ----
+    // read from MySQL each time, so holds made by another running copy of the app are seen
+    @Override
+    public List<SeatHold> getHolds(String flightId) {
+        if (!live) {
+            return super.getHolds(flightId);
+        }
+        return inTransaction(connection -> new FlightDao(connection).findHolds(flightId));
+    }
+
+    @Override
+    public void saveHold(SeatHold hold) {
+        if (live) {
+            inTransaction(connection -> new FlightDao(connection).saveHold(hold));
+        }
+        super.saveHold(hold);
+    }
+
+    @Override
+    public void removeHold(String flightId, String seat) {
+        if (live) {
+            inTransaction(connection -> new FlightDao(connection).deleteHold(flightId, seat));
+        }
+        super.removeHold(flightId, seat);
+    }
+
     @Override
     public void addFlight(Flight flight) {
         if (live) {
             inTransaction(connection -> new FlightDao(connection).insert(flight));
         }
         super.addFlight(flight);
+    }
+
+    @Override
+    public void updateFlight(Flight flight) {
+        if (live) {
+            inTransaction(connection -> new FlightDao(connection).update(flight));
+        }
+        super.updateFlight(flight);
     }
 
     @Override
@@ -153,20 +143,11 @@ public class JdbcAirlineStore extends InMemoryAirlineStore {
     }
 
     @Override
-    public Optional<Passenger> lookupPassenger(String passengerId) {
-        if (!live) {
-            return super.lookupPassenger(passengerId);
-        }
-        return inTransaction(connection -> new PassengerDao(connection).findById(passengerId));
-    }
-
-    @Override
-    public void updateWallet(Passenger passenger, double newBalance) {
+    public void updatePassenger(Passenger passenger) {
         if (live) {
-            inTransaction(connection -> new PassengerDao(connection)
-                    .updateWallet(passenger.getPassengerId(), newBalance));
+            inTransaction(connection -> new PassengerDao(connection).update(passenger));
         }
-        super.updateWallet(passenger, newBalance);
+        super.updatePassenger(passenger);
     }
 
     @Override
@@ -181,8 +162,7 @@ public class JdbcAirlineStore extends InMemoryAirlineStore {
     public void addTicket(Ticket ticket) {
         if (live) {
             inTransaction(connection -> {
-                // the free seats, the wallet and the ticket are saved together: all or nothing
-                saveSeatsAndWallet(connection, ticket);
+                saveFlightAndWallet(connection, ticket);
                 return new TicketDao(connection).insert(ticket);
             });
         }
@@ -195,7 +175,7 @@ public class JdbcAirlineStore extends InMemoryAirlineStore {
             inTransaction(connection -> {
                 TicketDao ticketDao = new TicketDao(connection);
                 for (Ticket t : tickets) {
-                    saveSeatsAndWallet(connection, t);
+                    saveFlightAndWallet(connection, t);
                     ticketDao.update(t);
                 }
                 return null;
@@ -205,50 +185,23 @@ public class JdbcAirlineStore extends InMemoryAirlineStore {
     }
 
     @Override
-    public void blockSeat(Flight flight, String seat) {
-        if (live) {
-            inTransaction(connection -> {
-                FlightDao dao = new FlightDao(connection);
-                dao.update(flight);
-                return dao.insertBlockedSeat(flight.getFlightId(), seat);
-            });
-        }
-    }
-
-    @Override
-    public void unblockSeat(Flight flight, String seat, Ticket promoted) {
-        if (live) {
-            inTransaction(connection -> {
-                FlightDao dao = new FlightDao(connection);
-                dao.update(flight);
-                dao.deleteBlockedSeat(flight.getFlightId(), seat);
-                if (promoted != null) {
-                    new PassengerDao(connection).update(promoted.getPassenger());
-                    new TicketDao(connection).update(promoted);
-                }
-                return null;
-            });
-        }
-    }
-
-    @Override
-    public List<BookingRecord> findBookings(String status, String passengerId) {
+    public List<BookingRecord> findBookings(TicketStatus status) {
         if (!live) {
-            return super.findBookings(status, passengerId);
+            return super.findBookings(status);
         }
-        return inTransaction(connection -> new TicketDao(connection).findBookings(status, passengerId));
+        return inTransaction(connection -> new TicketDao(connection).findBookings(status));
     }
 
-    /** A booking changes the flight's free seats and the passenger's wallet, so both are saved. */
-    private static void saveSeatsAndWallet(Connection connection, Ticket ticket) throws SQLException {
+    public List<String> bookingSummary() {
+        return inTransaction(connection -> new TicketDao(connection).summaryByStatus());
+    }
+
+    private static void saveFlightAndWallet(Connection connection, Ticket ticket) throws SQLException {
         new FlightDao(connection).update(ticket.getFlight());
         new PassengerDao(connection).update(ticket.getPassenger());
     }
 
-    /**
-     * Runs the work as one transaction: commit if everything worked, roll back if anything failed.
-     * SQL errors become DatabaseException, so callers need no try/catch for SQLException.
-     */
+    // commit if all statements succeed, otherwise roll back
     private <T> T inTransaction(SqlWork<T> work) {
         try (Connection connection = database.getConnection()) {
             connection.setAutoCommit(false);
@@ -257,22 +210,11 @@ public class JdbcAirlineStore extends InMemoryAirlineStore {
                 connection.commit();
                 return result;
             } catch (SQLException | RuntimeException e) {
-                rollback(connection, e);
+                connection.rollback();
                 throw e;
             }
         } catch (SQLException e) {
             throw new DatabaseException(e);
-        } catch (IllegalArgumentException e) {
-            throw new DatabaseException("A row in MySQL is not valid: " + e.getMessage());
-        }
-    }
-
-    /** If the rollback fails too, that error is attached to the original one. */
-    private static void rollback(Connection connection, Exception reason) {
-        try {
-            connection.rollback();
-        } catch (SQLException e) {
-            reason.addSuppressed(e);
         }
     }
 }

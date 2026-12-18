@@ -1,39 +1,36 @@
 package com.skynet.db;
 
 import com.skynet.enums.FareClass;
+import com.skynet.enums.LoyaltyTier;
 import com.skynet.enums.TicketStatus;
 import com.skynet.model.Flight;
 import com.skynet.model.Passenger;
 import com.skynet.model.Ticket;
-import com.skynet.util.Pair;
 
 import java.sql.Connection;
 import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.sql.SQLException;
-import java.sql.Time;
+import java.sql.Timestamp;
 import java.util.ArrayList;
 import java.util.HashMap;
-import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
-/** Reads and writes the tickets table, plus the JOIN and GROUP BY queries for the bookings report. */
 public class TicketDao {
     private static final String INSERT = "INSERT INTO tickets (ticket_id, passenger_id, flight_id, fare_class,"
-            + " fare, status, booked_at, seat) VALUES (?, ?, ?, ?, ?, ?, ?, ?)";
-    private static final String SELECT_ALL = "SELECT * FROM tickets ORDER BY ticket_id";
+            + " fare, status, booked_at, seat, traveller) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)";
+    private static final String SELECT_ALL = "SELECT * FROM tickets ORDER BY booked_at, ticket_id";
     private static final String UPDATE = "UPDATE tickets SET status = ?, seat = ? WHERE ticket_id = ?";
-    // a NULL parameter means "no filter": (? IS NULL OR column = ?) is given the same value twice
-    private static final String SELECT_BOOKINGS = "SELECT t.ticket_id, p.name, p.tier, f.flight_id,"
+    // JOIN adds passenger and flight details to each ticket
+    private static final String SELECT_BOOKINGS = "SELECT t.ticket_id, t.traveller, p.total_spent, f.flight_id,"
             + " f.source, f.destination, t.fare_class, t.fare, t.status, t.booked_at, t.seat"
             + " FROM tickets t"
             + " JOIN passengers p ON t.passenger_id = p.passenger_id"
             + " JOIN flights f ON t.flight_id = f.flight_id"
             + " WHERE (? IS NULL OR t.status = ?)"
-            + " AND (? IS NULL OR t.passenger_id = ?)"
-            + " ORDER BY t.ticket_id";
-    private static final String COUNT_BY_STATUS = "SELECT status, COUNT(*) AS tickets, SUM(fare) AS total"
+            + " ORDER BY t.booked_at, t.ticket_id";
+    private static final String SUMMARY = "SELECT status, COUNT(*) AS tickets, SUM(fare) AS total"
             + " FROM tickets GROUP BY status ORDER BY status";
 
     private final Connection connection;
@@ -50,13 +47,13 @@ public class TicketDao {
             ps.setString(4, ticket.getFareClass().name());
             ps.setDouble(5, ticket.getFare());
             ps.setString(6, ticket.getStatus().name());
-            ps.setTime(7, Time.valueOf(ticket.getBookedAt().withNano(0)));
+            ps.setTimestamp(7, Timestamp.valueOf(ticket.getBookedAt()));
             ps.setString(8, ticket.getSeat());
+            ps.setString(9, ticket.getTraveller());
             return ps.executeUpdate() == 1;
         }
     }
 
-    /** Saves a changed status and seat (after a cancellation or a promotion from standby). */
     public boolean update(Ticket ticket) throws SQLException {
         try (PreparedStatement ps = connection.prepareStatement(UPDATE)) {
             ps.setString(1, ticket.getStatus().name());
@@ -66,64 +63,58 @@ public class TicketDao {
         }
     }
 
-    /** A ticket row only holds IDs, so the passenger and flight objects are looked up in maps of the lists already loaded. */
     public List<Ticket> findAll(List<Passenger> passengers, List<Flight> flights) throws SQLException {
         Map<String, Passenger> passengersById = new HashMap<>();
-        passengers.forEach(p -> passengersById.put(p.getPassengerId(), p));
+        for (Passenger p : passengers) {
+            passengersById.put(p.getPassengerId(), p);
+        }
         Map<String, Flight> flightsById = new HashMap<>();
-        flights.forEach(f -> flightsById.put(f.getFlightId(), f));
-
+        for (Flight f : flights) {
+            flightsById.put(f.getFlightId(), f);
+        }
         List<Ticket> tickets = new ArrayList<>();
         try (PreparedStatement ps = connection.prepareStatement(SELECT_ALL);
              ResultSet rs = ps.executeQuery()) {
             while (rs.next()) {
                 tickets.add(new Ticket(rs.getString("ticket_id"),
-                        passengersById.get(rs.getString("passenger_id")),
+                        passengersById.get(rs.getString("passenger_id")), rs.getString("traveller"),
                         flightsById.get(rs.getString("flight_id")),
                         FareClass.valueOf(rs.getString("fare_class")), rs.getDouble("fare"),
-                        TicketStatus.valueOf(rs.getString("status")), rs.getTime("booked_at").toLocalTime(),
-                        rs.getString("seat")));
+                        TicketStatus.valueOf(rs.getString("status")),
+                        rs.getTimestamp("booked_at").toLocalDateTime(), rs.getString("seat")));
             }
         }
         return tickets;
     }
 
-    /** status and passengerId may be null (no filter). */
-    public List<BookingRecord> findBookings(String status, String passengerId) throws SQLException {
+    public List<BookingRecord> findBookings(TicketStatus status) throws SQLException {
+        String statusText = status == null ? null : status.name();
         List<BookingRecord> records = new ArrayList<>();
         try (PreparedStatement ps = connection.prepareStatement(SELECT_BOOKINGS)) {
-            ps.setString(1, status);
-            ps.setString(2, status);
-            ps.setString(3, passengerId);
-            ps.setString(4, passengerId);
+            ps.setString(1, statusText);
+            ps.setString(2, statusText);
             try (ResultSet rs = ps.executeQuery()) {
                 while (rs.next()) {
-                    records.add(new BookingRecord(
-                            rs.getString("ticket_id"),
-                            rs.getString("name"),
-                            rs.getString("tier"),
-                            rs.getString("flight_id"),
+                    records.add(new BookingRecord(rs.getString("ticket_id"), rs.getString("traveller"),
+                            LoyaltyTier.forSpend(rs.getDouble("total_spent")).name(), rs.getString("flight_id"),
                             rs.getString("source") + " -> " + rs.getString("destination"),
-                            rs.getString("fare_class"),
-                            rs.getDouble("fare"),
-                            rs.getString("status"),
-                            rs.getTime("booked_at").toLocalTime(),
-                            rs.getString("seat")));
+                            rs.getString("fare_class"), rs.getDouble("fare"), rs.getString("status"),
+                            rs.getTimestamp("booked_at").toLocalDateTime(), rs.getString("seat")));
                 }
             }
         }
         return records;
     }
 
-    /** Number of tickets and money per status, added up by MySQL with GROUP BY. */
-    public Map<String, Pair<Integer, Double>> summaryByStatus() throws SQLException {
-        Map<String, Pair<Integer, Double>> summary = new LinkedHashMap<>();
-        try (PreparedStatement ps = connection.prepareStatement(COUNT_BY_STATUS);
+    public List<String> summaryByStatus() throws SQLException {
+        List<String> lines = new ArrayList<>();
+        try (PreparedStatement ps = connection.prepareStatement(SUMMARY);
              ResultSet rs = ps.executeQuery()) {
             while (rs.next()) {
-                summary.put(rs.getString("status"), new Pair<>(rs.getInt("tickets"), rs.getDouble("total")));
+                lines.add(String.format("%-10s %3d tickets  Rs.%,.2f", rs.getString("status"),
+                        rs.getInt("tickets"), rs.getDouble("total")));
             }
         }
-        return summary;
+        return lines;
     }
 }

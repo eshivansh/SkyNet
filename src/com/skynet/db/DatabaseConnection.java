@@ -7,10 +7,7 @@ import java.sql.DriverManager;
 import java.sql.SQLException;
 import java.util.Properties;
 
-/**
- * Reads the MySQL URL, user and password from db.properties and opens JDBC connections.
- * The password stays in that file (which is in .gitignore), never in the code.
- */
+// reads db.properties (not in git) and opens JDBC connections
 public class DatabaseConnection {
     public static final String CONFIG_FILE = "db.properties";
     public static final String DRIVER_CLASS = "com.mysql.cj.jdbc.Driver";
@@ -30,11 +27,9 @@ public class DatabaseConnection {
         if (url == null || url.trim().isEmpty() || user == null || user.trim().isEmpty()) {
             throw new IOException("db.url and db.user must be set in " + CONFIG_FILE + ".");
         }
-        // loads the MySQL driver class; fails early if the jar in lib/ is not on the classpath
         Class.forName(DRIVER_CLASS);
     }
 
-    /** A new connection each time; callers close it with try-with-resources. */
     public Connection getConnection() throws SQLException {
         return DriverManager.getConnection(url, user, password);
     }

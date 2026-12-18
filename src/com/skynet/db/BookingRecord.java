@@ -2,9 +2,8 @@ package com.skynet.db;
 
 import com.skynet.model.Ticket;
 
-import java.time.LocalTime;
+import java.time.LocalDateTime;
 
-/** One row of the bookings report: a ticket joined with its passenger and flight. Plain data, no logic. */
 public class BookingRecord {
     private final String ticketId;
     private final String passengerName;
@@ -14,12 +13,11 @@ public class BookingRecord {
     private final String fareClass;
     private final double fare;
     private final String status;
-    private final LocalTime bookedAt;
+    private final LocalDateTime bookedAt;
     private final String seat;
 
-    /** Built from a row of the JOIN query in TicketDao. */
     public BookingRecord(String ticketId, String passengerName, String tier, String flightId, String route,
-                         String fareClass, double fare, String status, LocalTime bookedAt, String seat) {
+                         String fareClass, double fare, String status, LocalDateTime bookedAt, String seat) {
         this.ticketId = ticketId;
         this.passengerName = passengerName;
         this.tier = tier;
@@ -32,11 +30,10 @@ public class BookingRecord {
         this.seat = seat;
     }
 
-    /** The same row built from objects in memory, used when MySQL is not running. */
     public BookingRecord(Ticket t) {
-        this(t.getTicketId(), t.getPassenger().getName(), t.getPassenger().getTier().name(),
-                t.getFlight().getFlightId(), t.getFlight().getSource() + " -> " + t.getFlight().getDestination(),
-                t.getFareClass().name(), t.getFare(), t.getStatus().name(), t.getBookedAt().withNano(0), t.getSeat());
+        this(t.getTicketId(), t.getTraveller(), t.getPassenger().getTier().name(),
+                t.getFlight().getFlightId(), t.getFlight().getRoute(), t.getFareClass().name(), t.getFare(),
+                t.getStatus().name(), t.getBookedAt(), t.getSeat());
     }
 
     public String getTicketId() {
@@ -71,11 +68,11 @@ public class BookingRecord {
         return status;
     }
 
-    public String getSeat() {
-        return seat;
+    public LocalDateTime getBookedAt() {
+        return bookedAt;
     }
 
-    public LocalTime getBookedAt() {
-        return bookedAt;
+    public String getSeat() {
+        return seat;
     }
 }

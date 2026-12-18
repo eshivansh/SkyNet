@@ -3,42 +3,38 @@ package com.skynet.model;
 import com.skynet.enums.FareClass;
 import com.skynet.enums.TicketStatus;
 
-import java.time.LocalTime;
+import java.time.LocalDateTime;
 
-/**
- * One booking. A CONFIRMED ticket has a seat; a STANDBY ticket waits without one.
- * Tickets are Comparable: their natural order is the order they were booked in.
- */
 public class Ticket implements Comparable<Ticket> {
     private static final String ID_PREFIX = "TKT-";
 
     private final String ticketId;
-    // the 1001 in TKT-1001, used for ordering
     private final int ticketNumber;
     private final Passenger passenger;
+    private final String traveller;
     private final Flight flight;
     private final FareClass fareClass;
     private final double fare;
-    // time only (no date), as stored in MySQL
-    private final LocalTime bookedAt;
+    private final LocalDateTime bookedAt;
     private TicketStatus status;
     private String seat;
 
-    /** A new booking made now. */
-    public Ticket(int ticketNumber, Passenger passenger, Flight flight, FareClass fareClass,
+    // passenger books and pays; traveller is the person who flies (the passenger or a family member)
+    public Ticket(int ticketNumber, Passenger passenger, String traveller, Flight flight, FareClass fareClass,
                   double fare, TicketStatus status, String seat) {
-        this(ID_PREFIX + ticketNumber, passenger, flight, fareClass, fare, status, LocalTime.now(), seat);
+        this(ID_PREFIX + ticketNumber, passenger, traveller, flight, fareClass, fare, status,
+                LocalDateTime.now().withNano(0), seat);
     }
 
-    /** A ticket read back from MySQL; the ID must look like TKT-1001. */
-    public Ticket(String ticketId, Passenger passenger, Flight flight, FareClass fareClass,
-                  double fare, TicketStatus status, LocalTime bookedAt, String seat) {
+    public Ticket(String ticketId, Passenger passenger, String traveller, Flight flight, FareClass fareClass,
+                  double fare, TicketStatus status, LocalDateTime bookedAt, String seat) {
         if (!ticketId.matches(ID_PREFIX + "\\d{1,9}")) {
             throw new IllegalArgumentException("Ticket ID " + ticketId + " should look like TKT-1001.");
         }
         this.ticketId = ticketId;
         this.ticketNumber = Integer.parseInt(ticketId.substring(ID_PREFIX.length()));
         this.passenger = passenger;
+        this.traveller = traveller;
         this.flight = flight;
         this.fareClass = fareClass;
         this.fare = fare;
@@ -47,33 +43,25 @@ public class Ticket implements Comparable<Ticket> {
         this.seat = seat;
     }
 
-    // Ticket numbers are given out in booking order. bookedAt has no date, so it cannot
-    // order tickets that were booked on different days.
     @Override
     public int compareTo(Ticket other) {
+        int byTime = this.bookedAt.compareTo(other.bookedAt);
+        if (byTime != 0) {
+            return byTime;
+        }
         return Integer.compare(this.ticketNumber, other.ticketNumber);
     }
 
-    /** Cancelled tickets stay as history but no longer count. */
     public boolean isActive() {
         return status != TicketStatus.CANCELLED;
     }
 
-    public void setStatus(TicketStatus status) {
-        this.status = status;
+    public String getTraveller() {
+        return traveller;
     }
 
     public String getTicketId() {
         return ticketId;
-    }
-
-    /** The seat of a confirmed ticket; null while the ticket is on standby. */
-    public String getSeat() {
-        return seat;
-    }
-
-    public void setSeat(String seat) {
-        this.seat = seat;
     }
 
     public int getTicketNumber() {
@@ -96,7 +84,7 @@ public class Ticket implements Comparable<Ticket> {
         return fare;
     }
 
-    public LocalTime getBookedAt() {
+    public LocalDateTime getBookedAt() {
         return bookedAt;
     }
 
@@ -104,8 +92,22 @@ public class Ticket implements Comparable<Ticket> {
         return status;
     }
 
+    public void setStatus(TicketStatus status) {
+        this.status = status;
+    }
+
+    public String getSeat() {
+        return seat;
+    }
+
+    public void setSeat(String seat) {
+        this.seat = seat;
+    }
+
     @Override
     public String toString() {
-        return ticketId + " " + passenger.getName() + " " + flight.getFlightId() + " " + fareClass + " " + status;
+        String seatText = seat == null ? "no seat" : "seat " + seat;
+        return String.format("%s  %s  %s  %s  %s  %s  %s", ticketId, traveller, flight.getFlightId(), flight.getRoute(),
+                fareClass, seatText, status);
     }
 }
