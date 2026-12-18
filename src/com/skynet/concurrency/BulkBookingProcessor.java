@@ -20,15 +20,15 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 
-// group booking file: a reader thread (producer) queues rows, a pool of counters (consumers) books them
-public class GroupBookingProcessor {
+// bulk booking file: a reader thread (producer) queues rows, a pool of counters (consumers) books them
+public class BulkBookingProcessor {
     private static final int QUEUE_CAPACITY = 3;
     private static final int COUNTERS = 2;
 
     private final BookingAndGateService service;
     private final BoundedBuffer<BookingRequest> queue = new BoundedBuffer<>(QUEUE_CAPACITY);
 
-    public GroupBookingProcessor(BookingAndGateService service) {
+    public BulkBookingProcessor(BookingAndGateService service) {
         this.service = service;
     }
 

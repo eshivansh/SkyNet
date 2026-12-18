@@ -7,6 +7,7 @@ import java.time.LocalDateTime;
 public class BookingRecord {
     private final String ticketId;
     private final String passengerName;
+    private final String bookedBy;
     private final String tier;
     private final String flightId;
     private final String route;
@@ -16,10 +17,11 @@ public class BookingRecord {
     private final LocalDateTime bookedAt;
     private final String seat;
 
-    public BookingRecord(String ticketId, String passengerName, String tier, String flightId, String route,
+    public BookingRecord(String ticketId, String passengerName, String bookedBy, String tier, String flightId, String route,
                          String fareClass, double fare, String status, LocalDateTime bookedAt, String seat) {
         this.ticketId = ticketId;
         this.passengerName = passengerName;
+        this.bookedBy = bookedBy;
         this.tier = tier;
         this.flightId = flightId;
         this.route = route;
@@ -31,13 +33,18 @@ public class BookingRecord {
     }
 
     public BookingRecord(Ticket t) {
-        this(t.getTicketId(), t.getTraveller(), t.getPassenger().getTier().name(),
+        this(t.getTicketId(), t.getTraveller(), t.getPassenger().getPassengerId(), t.getPassenger().getTier().name(),
                 t.getFlight().getFlightId(), t.getFlight().getRoute(), t.getFareClass().name(), t.getFare(),
                 t.getStatus().name(), t.getBookedAt(), t.getSeat());
     }
 
     public String getTicketId() {
         return ticketId;
+    }
+
+    // ID of the passenger who booked and paid
+    public String getBookedBy() {
+        return bookedBy;
     }
 
     public String getPassengerName() {

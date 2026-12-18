@@ -184,7 +184,7 @@ public class BookingAndGateService {
         checkCanBook(passenger, flight, fareClass, List.of(passenger.getName()));
     }
 
-    // the whole group is checked before anything is booked, so a family is never half paid for
+    // the whole group is checked before anything is booked, so a group is never half booked or half paid for
     public synchronized void checkCanBook(Passenger passenger, Flight flight, FareClass fareClass,
                                           List<String> travellers)
             throws FlightOverbookedException, InsufficientWalletBalanceException {
@@ -197,7 +197,10 @@ public class BookingAndGateService {
         }
         Set<String> names = new HashSet<>();
         for (String name : travellers) {
-            if (!names.add(name.toLowerCase())) {
+            if (name.trim().isEmpty() || name.length() > 40 || name.contains(",")) {
+                throw new IllegalArgumentException("Traveller names must be 1 to 40 characters without commas.");
+            }
+            if (!names.add(name.trim().toLowerCase())) {
                 throw new IllegalArgumentException(name + " is listed twice.");
             }
             if (store.hasActiveTicket(passenger.getPassengerId(), flight.getFlightId(), name)) {
@@ -243,7 +246,34 @@ public class BookingAndGateService {
                 throw new IllegalStateException("Seat " + seat + " is held by another passenger. Choose another seat.");
             }
         }
+        return issue(passenger, traveller, flight, fareClass, seat, fare);
+    }
 
+    // a whole group at one price per person, fixed before the first ticket (later seats must not raise it);
+    // every seat is checked again first, so either all tickets are made or none
+    public synchronized List<Ticket> bookGroup(Passenger passenger, Flight flight, FareClass fareClass,
+                                               List<String> travellers, List<String> seats)
+            throws FlightOverbookedException, InsufficientWalletBalanceException {
+        checkCanBook(passenger, flight, fareClass, travellers);
+        Set<String> taken = getBookedSeats(flight);
+        taken.addAll(getHeldSeats(flight, passenger.getPassengerId()));
+        Set<String> chosen = new HashSet<>();
+        for (String seat : seats) {
+            if (seat != null && (taken.contains(seat) || !chosen.add(seat))) {
+                throw new IllegalStateException("Seat " + seat + " was taken by someone else while you were choosing."
+                        + " Nothing was booked. Please choose again.");
+            }
+        }
+        double fare = quote(passenger, flight, fareClass);
+        List<Ticket> tickets = new ArrayList<>();
+        for (int i = 0; i < travellers.size(); i++) {
+            tickets.add(issue(passenger, travellers.get(i), flight, fareClass, seats.get(i), fare));
+        }
+        return tickets;
+    }
+
+    private Ticket issue(Passenger passenger, String traveller, Flight flight, FareClass fareClass, String seat,
+                         double fare) throws FlightOverbookedException {
         Ticket ticket;
         // seat free: pay now; no free seat: standby, paid only if promoted
         if (seat == null) {
@@ -386,7 +416,7 @@ public class BookingAndGateService {
         }
     }
 
-    // keeps the seat for this passenger for 15 minutes; one hold per family member
+    // keeps the seat for this passenger for 15 minutes; one hold per traveller
     public synchronized SeatHold holdSeat(Passenger passenger, Flight flight, String seat) {
         if (getBookedSeats(flight).contains(seat) || getHeldSeats(flight, passenger.getPassengerId()).contains(seat)) {
             throw new IllegalStateException("Seat " + seat + " was just taken. Choose another seat.");
@@ -395,6 +425,11 @@ public class BookingAndGateService {
                 LocalDateTime.now().plusMinutes(SeatHold.HOLD_MINUTES).withNano(0));
         store.saveHold(hold);
         return hold;
+    }
+
+    // one ticket per traveller name per flight for each paying passenger
+    public synchronized boolean hasTicket(Passenger passenger, Flight flight, String traveller) {
+        return store.hasActiveTicket(passenger.getPassengerId(), flight.getFlightId(), traveller);
     }
 
     // seats not booked and not held for someone else

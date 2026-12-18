@@ -23,7 +23,7 @@ public class TicketDao {
     private static final String SELECT_ALL = "SELECT * FROM tickets ORDER BY booked_at, ticket_id";
     private static final String UPDATE = "UPDATE tickets SET status = ?, seat = ? WHERE ticket_id = ?";
     // JOIN adds passenger and flight details to each ticket
-    private static final String SELECT_BOOKINGS = "SELECT t.ticket_id, t.traveller, p.total_spent, f.flight_id,"
+    private static final String SELECT_BOOKINGS = "SELECT t.ticket_id, t.traveller, t.passenger_id, p.total_spent, f.flight_id,"
             + " f.source, f.destination, t.fare_class, t.fare, t.status, t.booked_at, t.seat"
             + " FROM tickets t"
             + " JOIN passengers p ON t.passenger_id = p.passenger_id"
@@ -95,7 +95,7 @@ public class TicketDao {
             ps.setString(2, statusText);
             try (ResultSet rs = ps.executeQuery()) {
                 while (rs.next()) {
-                    records.add(new BookingRecord(rs.getString("ticket_id"), rs.getString("traveller"),
+                    records.add(new BookingRecord(rs.getString("ticket_id"), rs.getString("traveller"), rs.getString("passenger_id"),
                             LoyaltyTier.forSpend(rs.getDouble("total_spent")).name(), rs.getString("flight_id"),
                             rs.getString("source") + " -> " + rs.getString("destination"),
                             rs.getString("fare_class"), rs.getDouble("fare"), rs.getString("status"),

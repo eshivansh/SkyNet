@@ -16,7 +16,7 @@ Many booking counters can sell seats on the same flight at the same time without
 - **Live departures board** for staff, with a clock that ticks every second, delays and status: On time, Delayed, Boarding, Departed, Landed or Cancelled.
 - **My flight status** for passengers: only their own upcoming flights, with live times and status.
 - **Search and book** by from, to and date, each picked from a list.
-- **Family booking**: one booking for up to 6 travellers. The passenger pays for everyone, and each traveller gets their own ticket and seat. If too few seats are free, the rest join the standby list. The whole group is checked before anything is charged.
+- **Group booking**: one booking for 1 to 6 travellers. The passenger who books pays for everyone at one fixed price per person, and each traveller gets their own ticket and seat. If too few seats are free, the rest join the standby list. Seats, money and standby room are checked for the whole group first, so a group is either booked fully or not at all. A traveller name can hold one ticket per flight. Staff see every group as a tree: who booked, then each traveller.
 - **Seat map**: move over the cabin with the arrow keys, or type a seat. `W`, `M` and `A` jump to the first free window, middle or aisle seat.
 - **15-minute seat hold**: a chosen seat is held for that passenger and shows as `[HH]` to everyone else, also across copies of the app sharing one MySQL database.
 - **Dynamic fares**, shown step by step before you pay:
@@ -33,7 +33,7 @@ Many booking counters can sell seats on the same flight at the same time without
   - no cancelling once boarding starts
   - when the airline cancels a flight, everyone gets a full refund
 - **Boarding pass** saved as a text file. All bookings can be exported to CSV and read back.
-- **Group booking from a file**: a reader thread feeds two booking counters through a bounded queue (`samples/group-booking.csv`).
+- **Bulk booking from a file**: a reader thread feeds two booking counters through a bounded queue (`samples/bulk-booking.csv`).
 - **Three roles** with their own menus: Passenger, Booking counter and Admin.
 - **MySQL storage through JDBC**, with every change saved in a transaction. Without MySQL the app still runs in memory.
 
@@ -65,9 +65,9 @@ Sample flights are dated from the day of the first run. To start again with fres
 | Passenger | Booking counter | Admin |
 |---|---|---|
 | My flight status | Live departures board | Everything the counter can do |
-| Search and book, family booking | Book or cancel for any passenger | Add, delay or cancel flights |
+| Search and book, group booking | Book or cancel for any passenger | Add, delay or cancel flights |
 | My tickets, cancel, boarding pass | Bookings, standby list, gate boarding order | Delete passengers, reports, CSV export |
-| Account and tier, add money | Register passengers, wallets | Group booking from a file, recent activity |
+| Account and tier, add money | Register passengers, wallets | Bulk booking from a file, recent activity |
 
 A passenger's menu only ever gets that one passenger's own data.
 
@@ -82,11 +82,11 @@ src/com/skynet/
   repository/            InMemoryAirlineStore, JdbcAirlineStore (extends it and saves to MySQL)
   db/                    DatabaseConnection, SchemaManager, FlightDao, PassengerDao, TicketDao, BookingRecord
   service/               BookingAndGateService (all rules), TicketPriorityComparator, SampleData
-  concurrency/           FlightMonitoringDaemon, GroupBookingProcessor, BoundedBuffer
+  concurrency/           FlightMonitoringDaemon, BulkBookingProcessor, BoundedBuffer
   io/                    TicketFiles (boarding pass, CSV)
   ui/                    ConsoleInput, PassengerMenu, StaffMenu, ReportMenu, SeatMapPrinter
 lib/                     mysql-connector-j, jline
-samples/                 group-booking.csv
+samples/                 bulk-booking.csv
 ```
 
 ## Java topics used
@@ -101,8 +101,8 @@ samples/                 group-booking.csv
 | Date and time | `LocalDateTime`, `Duration`, `DateTimeFormatter` for schedules, delays and fares |
 | Threads, daemon, priority, interrupt, join | `FlightMonitoringDaemon` (live board) |
 | synchronized | service methods, so two counters never sell the same seat |
-| wait/notifyAll, producer-consumer | `BoundedBuffer`, `GroupBookingProcessor` |
-| ExecutorService, Callable, Future | booking counters in `GroupBookingProcessor` |
+| wait/notifyAll, producer-consumer | `BoundedBuffer`, `BulkBookingProcessor` |
+| ExecutorService, Callable, Future | booking counters in `BulkBookingProcessor` |
 | JDBC, PreparedStatement, ResultSet, transactions, JOIN, GROUP BY | `db/`, `JdbcAirlineStore` |
 | DatabaseMetaData | `SchemaManager` checks for old tables |
 | Lambdas, method references, Predicate, Function | search filters, `ConsoleInput.pick` |

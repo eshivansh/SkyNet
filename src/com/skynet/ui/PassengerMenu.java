@@ -51,7 +51,7 @@ public class PassengerMenu {
     private static final String STATUS_HEADER = String.format("%-9s %-16s %-6s %-20s %-16s  %-7s %-6s %-5s %s",
             "Ticket", "Traveller", "Flight", "Route", "Departs (IST)", "Arrives", "Delay", "Seat", "Flight status");
     private static final List<String> OPTIONS = Arrays.asList("My flight status", "Search and book flights",
-            "Book tickets (me or family)", "My tickets", "Cancel a ticket", "Boarding pass", "My account and tier",
+            "Book tickets (1 to 6 travellers)", "My tickets", "Cancel a ticket", "Boarding pass", "My account and tier",
             "Add money to wallet");
 
     private final BookingAndGateService service;
@@ -177,7 +177,10 @@ public class PassengerMenu {
         if (flight == null) {
             return;
         }
-        List<String> travellers = readTravellers(passenger);
+        List<String> travellers = readTravellers(service, passenger, flight);
+        if (travellers == null) {
+            return;
+        }
         FareClass fareClass = pick("Choose a class for " + flight.getFlightId(),
                 String.format("%-8s %-16s %s", "Class", "Per person", "Total for " + travellers.size()),
                 Arrays.asList(FareClass.values()), c -> String.format("%-8s Rs.%,-12.2f Rs.%,.2f", c,
@@ -192,6 +195,8 @@ public class PassengerMenu {
 
             List<String> seats = chooseSeats(service, flight, passenger, travellers);
             if (seats == null) {
+                service.releaseHolds(passenger, flight);
+                System.out.println("  Nothing was booked.");
                 return;
             }
             double fare = service.quote(passenger, flight, fareClass);
@@ -202,8 +207,7 @@ public class PassengerMenu {
             }
             LoyaltyTier before = passenger.getTier();
             System.out.println();
-            for (int i = 0; i < travellers.size(); i++) {
-                Ticket ticket = service.bookTicket(passenger, travellers.get(i), flight, fareClass, seats.get(i));
+            for (Ticket ticket : service.bookGroup(passenger, flight, fareClass, travellers, seats)) {
                 System.out.println(green(String.format("  %s  %-16s %s%s", ticket.getTicketId(), ticket.getTraveller(),
                         ticket.getStatus(), ticket.getSeat() == null ? " (paid only if a seat frees up)"
                                 : ", seat " + ticket.getSeat())));
@@ -218,17 +222,31 @@ public class PassengerMenu {
         }
     }
 
-    private static List<String> readTravellers(Passenger passenger) {
+    private static List<String> readTravellers(BookingAndGateService service, Passenger passenger, Flight flight) {
         int max = BookingAndGateService.MAX_TRAVELLERS;
         int count = readInt("  How many travellers (1-" + max + ")", 1);
         while (count < 1 || count > max) {
-            count = readInt(red("  Choose 1 to " + max + ".") + " How many travellers", 1);
+            count = readInt("  Choose 1 to " + max + ". How many travellers", 1);
         }
         List<String> names = new ArrayList<>();
         for (int i = 1; i <= count; i++) {
-            String name = i == 1 ? readText("  Traveller 1 name", passenger.getName())
-                    : readText("  Traveller " + i + " name: ");
-            names.add(name.replace(",", " "));
+            String name = i == 1 ? readText("  Traveller 1 name (0 = back)", passenger.getName())
+                    : readText("  Traveller " + i + " name (0 = back): ");
+            name = name.replace(",", " ").trim();
+            if (name.equals("0")) {
+                return null;
+            }
+            String finalName = name;
+            if (name.length() > 40 || names.stream().anyMatch(finalName::equalsIgnoreCase)) {
+                System.out.println(red("  Use a different name of at most 40 characters."));
+                i--;
+            } else if (service.hasTicket(passenger, flight, name)) {
+                System.out.println(red("  " + name + " already has a ticket on " + flight.getFlightId()
+                        + ". One ticket per traveller per flight; enter another traveller."));
+                i--;
+            } else {
+                names.add(name);
+            }
         }
         return names;
     }
@@ -268,7 +286,7 @@ public class PassengerMenu {
         return seats;
     }
 
-    // a family member can cancel alone; the refund depends on how close departure is
+    // one traveller of a group can cancel alone; the refund depends on how close departure is
     static void cancel(BookingAndGateService service, List<Ticket> tickets) {
         LocalDateTime now = LocalDateTime.now();
         List<Ticket> open = tickets.stream().filter(t -> t.getFlight().getStatus(now) == FlightStatus.ON_TIME

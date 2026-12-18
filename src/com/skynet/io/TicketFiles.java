@@ -64,10 +64,10 @@ public final class TicketFiles {
         new File(FOLDER).mkdirs();
         File file = new File(FOLDER, "bookings.csv");
         try (BufferedWriter writer = new BufferedWriter(new FileWriter(file))) {
-            writer.write("ticket,passenger,tier,flight,route,class,fare,status,booked_at,seat");
+            writer.write("ticket,traveller,booked_by,tier,flight,route,class,fare,status,booked_at,seat");
             writer.newLine();
             for (BookingRecord r : records) {
-                writer.write(String.join(",", r.getTicketId(), r.getPassengerName(), r.getTier(), r.getFlightId(),
+                writer.write(String.join(",", r.getTicketId(), r.getPassengerName(), r.getBookedBy(), r.getTier(), r.getFlightId(),
                         r.getRoute(), r.getFareClass(), String.format("%.2f", r.getFare()), r.getStatus(),
                         r.getBookedAt().toString(), r.getSeat() == null ? "" : r.getSeat()));
                 writer.newLine();
@@ -86,13 +86,13 @@ public final class TicketFiles {
             String line;
             while ((line = reader.readLine()) != null) {
                 String[] cols = line.split(",", -1);
-                if (cols.length != 10) {
+                if (cols.length != 11) {
                     throw new IOException("Bad CSV row: " + line);
                 }
                 rows++;
-                if (cols[7].equals("CONFIRMED")) {
+                if (cols[8].equals("CONFIRMED")) {
                     confirmed++;
-                    revenue += Double.parseDouble(cols[6]);
+                    revenue += Double.parseDouble(cols[7]);
                 }
             }
         }

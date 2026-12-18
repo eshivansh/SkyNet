@@ -1,7 +1,7 @@
 package com.skynet.ui;
 
 import com.skynet.concurrency.FlightMonitoringDaemon;
-import com.skynet.concurrency.GroupBookingProcessor;
+import com.skynet.concurrency.BulkBookingProcessor;
 import com.skynet.db.BookingRecord;
 import com.skynet.enums.TicketStatus;
 import com.skynet.exception.DatabaseException;
@@ -19,8 +19,11 @@ import java.time.format.DateTimeFormatter;
 import java.time.format.DateTimeParseException;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Queue;
+import java.util.stream.Collectors;
 
 import static com.skynet.ui.ConsoleInput.confirm;
 import static com.skynet.ui.ConsoleInput.green;
@@ -40,7 +43,7 @@ public class StaffMenu {
     private static final int COUNTER_OPTIONS = 5;
     private static final DateTimeFormatter INPUT_TIME = DateTimeFormatter.ofPattern("dd-MM-yyyy HH:mm");
     private static final List<String> OPTIONS = Arrays.asList("Departures board (live)", "Book for a passenger",
-            "Cancel a ticket", "Bookings", "Passengers", "Flights", "Reports", "Group booking from a file",
+            "Cancel a ticket", "Bookings", "Passengers", "Flights", "Reports", "Bulk booking from a file",
             "Recent activity");
     private static final String PASSENGER_HEADER = String.format("%-5s %-18s %-9s %15s %15s",
             "ID", "Name", "Tier", "Spent", "Wallet");
@@ -85,23 +88,25 @@ public class StaffMenu {
             case 5: passengers(); break;
             case 6: flights(); break;
             case 7: ReportMenu.open(service); break;
-            case 8: groupBooking(); break;
+            case 8: bulkBooking(); break;
             default: showPaged("Recent activity", null, new ArrayList<>(service.getRecentActivity()), s -> "- " + s);
         }
     }
 
     private void bookings() {
-        List<String> options = new ArrayList<>(Arrays.asList("All bookings", "Standby list of a flight",
+        List<String> options = new ArrayList<>(Arrays.asList("All bookings", "Group bookings (who booked for whom)",
+                "Standby list of a flight",
                 "Gate boarding order", "Print a boarding pass"));
         if (admin) {
             options.add("Export bookings to CSV");
         }
         switch (menu("Bookings", "Back", options)) {
             case 1: allBookings(); break;
-            case 2: standbyList(); break;
-            case 3: boardingOrder(); break;
-            case 4: PassengerMenu.boardingPass(service.getActiveTickets(TicketStatus.CONFIRMED)); break;
-            case 5: exportCsv(); break;
+            case 2: groupBookings(); break;
+            case 3: standbyList(); break;
+            case 4: boardingOrder(); break;
+            case 5: PassengerMenu.boardingPass(service.getActiveTickets(TicketStatus.CONFIRMED)); break;
+            case 6: exportCsv(); break;
             default: break;
         }
     }
@@ -159,16 +164,39 @@ public class StaffMenu {
             return;
         }
         List<BookingRecord> records = service.findBookings(choice.equals("All") ? null : TicketStatus.valueOf(choice));
-        showPaged(records.size() + " booking(s)", String.format("%-9s %-18s %-9s %-7s %-21s %-5s %-9s %-14s %-10s %s",
-                "Ticket", "Traveller", "Tier", "Flight", "Route", "Seat", "Class", "Fare", "Status", "Booked (IST)"),
-                records, r -> String.format("%-9s %-18s %-9s %-7s %-21s %-5s %-9s Rs.%,-11.2f %-10s %s", r.getTicketId(),
-                        r.getPassengerName(), r.getTier(), r.getFlightId(), r.getRoute(),
+        showPaged(records.size() + " booking(s)", String.format("%-9s %-18s %-8s %-9s %-7s %-21s %-5s %-9s %-14s %-10s %s",
+                "Ticket", "Traveller", "Booked by", "Tier", "Flight", "Route", "Seat", "Class", "Fare", "Status", "Booked (IST)"),
+                records, r -> String.format("%-9s %-18s %-8s %-9s %-7s %-21s %-5s %-9s Rs.%,-11.2f %-10s %s",
+                        r.getTicketId(), r.getPassengerName(), r.getBookedBy(), r.getTier(), r.getFlightId(), r.getRoute(),
                         r.getSeat() == null ? "-" : r.getSeat(), r.getFareClass(), r.getFare(), r.getStatus(),
                         r.getBookedAt().format(WHEN)));
         if (store.isLive()) {
             System.out.println("\n  Totals from MySQL (GROUP BY status):");
             store.bookingSummary().forEach(line -> System.out.println("   " + line));
         }
+    }
+
+    // active tickets grouped by who paid and which flight, drawn as a tree
+    private void groupBookings() {
+        Map<String, List<Ticket>> groups = service.getActiveTickets(null).stream()
+                .collect(Collectors.groupingBy(t -> t.getPassenger().getPassengerId() + " " + t.getFlight().getFlightId(),
+                        LinkedHashMap::new, Collectors.toList()));
+        List<String> lines = new ArrayList<>();
+        for (List<Ticket> group : groups.values()) {
+            if (group.size() < 2) {
+                continue;
+            }
+            Ticket first = group.get(0);
+            lines.add(String.format("%s %s (%s)  %s %s  %d travellers", first.getPassenger().getPassengerId(),
+                    first.getPassenger().getName(), first.getPassenger().getTier(), first.getFlight().getFlightId(),
+                    first.getFlight().getRoute(), group.size()));
+            for (int i = 0; i < group.size(); i++) {
+                Ticket t = group.get(i);
+                lines.add(String.format("   %s %-9s %-18s %-5s %s", i == group.size() - 1 ? "`--" : "|--",
+                        t.getTicketId(), t.getTraveller(), t.getSeat() == null ? "-" : t.getSeat(), t.getStatus()));
+            }
+        }
+        showPaged("Group bookings: booked by -> travellers", null, lines, s -> s);
     }
 
     private void standbyList() {
@@ -264,14 +292,14 @@ public class StaffMenu {
     }
 
     // rows: passenger_id,flight_id,class; a reader thread feeds two booking counters
-    private void groupBooking() throws InterruptedException {
-        String path = readText("  CSV file", "samples/group-booking.csv");
+    private void bulkBooking() throws InterruptedException {
+        String path = readText("  CSV file", "samples/bulk-booking.csv");
         File file = new File(path);
         if (!file.isFile()) {
             System.out.println(red("  File not found: " + path));
             return;
         }
-        new GroupBookingProcessor(service).process(file);
+        new BulkBookingProcessor(service).process(file);
     }
 
     // the board runs on a daemon thread; main waits for Enter, then interrupts and joins it

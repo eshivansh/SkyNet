@@ -57,15 +57,8 @@ public final class SeatMapPrinter {
                 String map = render(flight, booked, held, seat, who)
                         + "  " + ConsoleInput.bold(seat + " - " + SeatLayout.typeOf(seat)) + "   "
                         + ConsoleInput.red(message) + "\n"
-                        + ConsoleInput.dim("  Arrows move, Enter select, W/M/A jump to window/middle/aisle, Esc back") + "\n";
-                StringBuilder out = new StringBuilder();
-                if (drawn > 0) {
-                    out.append("\033[").append(drawn).append("F\033[J");
-                }
-                out.append(map);
-                drawn = map.split("\n", -1).length - 1;
-                System.out.print(out);
-                System.out.flush();
+                        + ConsoleInput.dim("  Arrows move, Enter select, W/M/A first window/middle/aisle, Esc back") + "\n";
+                drawn = ConsoleInput.redraw(drawn, map);
 
                 message = "";
                 ConsoleInput.Key key = ConsoleInput.readKey();
@@ -167,7 +160,7 @@ public final class SeatMapPrinter {
             out.append("\n");
         }
         out.append("\n  [A1] free   [XX] booked   [HH] on hold   ").append(free).append(" of ").append(total)
-                .append(" free   A/F window  B/E middle  C/D aisle\n");
+                .append(" free\n  A/F window   B/E middle   C/D aisle\n");
         return out.toString();
     }
 }

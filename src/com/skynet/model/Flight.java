@@ -109,8 +109,9 @@ public class Flight {
         return delayMinutes > 0 ? FlightStatus.DELAYED : FlightStatus.ON_TIME;
     }
 
+    // sales close when boarding starts
     public boolean isBookable() {
-        return !cancelled && LocalDateTime.now().isBefore(getActualDeparture());
+        return !cancelled && LocalDateTime.now().isBefore(getActualDeparture().minusMinutes(BOARDING_MINUTES));
     }
 
     public String getFlightId() {

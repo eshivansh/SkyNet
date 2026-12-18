@@ -56,12 +56,16 @@ public final class ConsoleInput {
 
     // ---------- typed input ----------
 
+    // JLine measures the prompt itself, so it gets plain text on one line; colours and earlier lines go to System.out
     private static String readLine(String prompt) {
-        System.out.flush();
         try {
             if (reader != null) {
-                return reader.readLine(prompt);
+                int lastBreak = prompt.lastIndexOf('\n');
+                System.out.print(prompt.substring(0, lastBreak + 1));
+                System.out.flush();
+                return reader.readLine(plain(prompt.substring(lastBreak + 1)));
             }
+            System.out.flush();
             System.out.print(prompt);
             if (scanner == null) {
                 scanner = new Scanner(System.in);
@@ -136,7 +140,16 @@ public final class ConsoleInput {
             System.out.println("  " + title + ": nothing to show.");
             return;
         }
-        choose(title, header, labels(items, label), "Done", false);
+        List<String> lines = labels(items, label);
+        if (lines.size() <= PAGE_SIZE) {
+            System.out.println("\n  " + bold(title));
+            if (header != null) {
+                System.out.println("  " + header);
+            }
+            lines.forEach(line -> System.out.println("  " + line));
+            return;
+        }
+        choose(title, header, lines, "Done", false);
     }
 
     private static <T> List<String> labels(List<T> items, Function<T, String> label) {
@@ -161,6 +174,32 @@ public final class ConsoleInput {
 
     private static int pages(int count) {
         return (count + PAGE_SIZE - 1) / PAGE_SIZE;
+    }
+
+    static String plain(String text) {
+        return text.replaceAll("\033\\[[0-9;]*[A-Za-z]", "");
+    }
+
+    // screen rows a block takes, counting lines that wrap in a narrow window
+    static int screenRows(String block) {
+        int width = Math.max(20, terminal.getWidth() > 0 ? terminal.getWidth() : 120);
+        int rows = 0;
+        for (String line : block.split("\n", -1)) {
+            rows += Math.max(1, (plain(line).length() + width - 1) / width);
+        }
+        return rows - 1;
+    }
+
+    // moves back over the last drawn block and clears it, then prints the new one
+    static int redraw(int drawnRows, String block) {
+        StringBuilder out = new StringBuilder();
+        if (drawnRows > 0) {
+            out.append("\033[").append(drawnRows).append("F\033[J");
+        }
+        out.append(block);
+        System.out.print(out);
+        System.out.flush();
+        return screenRows(block);
     }
 
     private static int chooseWithNumbers(String title, String header, List<String> lines, String backLabel,
@@ -213,36 +252,32 @@ public final class ConsoleInput {
         int cursor = 0;
         String typed = "";
         int drawn = 0;
+        String shown = "";
         Attributes saved = terminal.enterRawMode();
         try {
             while (true) {
                 int page = cursor / PAGE_SIZE;
-                StringBuilder out = new StringBuilder();
-                if (drawn > 0) {
-                    out.append("\033[").append(drawn).append("F\033[J");
-                }
                 List<String> block = new ArrayList<>();
                 block.add("");
                 block.add("  " + bold(title));
                 if (header != null) {
-                    block.add("      " + header);
+                    block.add((select ? "        " : "  ") + header);
                 }
                 int start = page * PAGE_SIZE;
                 for (int i = start; i < Math.min(start + PAGE_SIZE, lines.size()); i++) {
-                    String row = String.format("%2d) %s", i + 1, lines.get(i));
-                    block.add(select && i == cursor ? "  " + inverse("> " + row) : "    " + row);
+                    String row = select ? String.format("%2d) %s", i + 1, lines.get(i)) : lines.get(i);
+                    block.add(select && i == cursor ? "  " + inverse("> " + row) : (select ? "    " : "  ") + row);
                 }
                 String pageText = pages(lines.size()) > 1 ? "Page " + (page + 1) + "/" + pages(lines.size())
                         + " (Left/Right or n/p)   " : "";
                 block.add(dim("  " + pageText + (select ? "Up/Down move, Enter select, Esc " + backLabel.toLowerCase()
                         + ", or type a number" : "Enter or Esc = " + backLabel.toLowerCase()))
                         + (typed.isEmpty() ? "" : "   Number: " + typed));
-                for (String line : block) {
-                    out.append(line).append("\n");
+                String text = String.join("\n", block) + "\n";
+                if (!text.equals(shown)) {
+                    drawn = redraw(drawn, text);
+                    shown = text;
                 }
-                drawn = block.size();
-                System.out.print(out);
-                System.out.flush();
 
                 Key key = readKey();
                 int lastPage = pages(lines.size()) - 1;
@@ -374,7 +409,7 @@ public final class ConsoleInput {
 
     public static void pause() {
         if (terminal != null) {
-            readLine(dim("\n  Press Enter to continue..."));
+            readLine("\n" + dim("  Press Enter to continue..."));
         }
     }
 

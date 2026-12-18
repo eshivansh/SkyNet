@@ -19,7 +19,7 @@ public class Ticket implements Comparable<Ticket> {
     private TicketStatus status;
     private String seat;
 
-    // passenger books and pays; traveller is the person who flies (the passenger or a family member)
+    // passenger books and pays; traveller is the person who flies (the passenger or someone in their group)
     public Ticket(int ticketNumber, Passenger passenger, String traveller, Flight flight, FareClass fareClass,
                   double fare, TicketStatus status, String seat) {
         this(ID_PREFIX + ticketNumber, passenger, traveller, flight, fareClass, fare, status,
