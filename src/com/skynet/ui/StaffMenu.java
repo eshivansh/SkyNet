@@ -44,7 +44,7 @@ public class StaffMenu {
     private static final DateTimeFormatter INPUT_TIME = DateTimeFormatter.ofPattern("dd-MM-uuuu HH:mm")
             .withResolverStyle(ResolverStyle.STRICT);
     private static final List<String> OPTIONS = Arrays.asList("Departures board (live)", "Book for a passenger",
-            "Cancel a ticket", "Bookings", "Passengers", "Flights", "Reports", "Recent activity");
+            "Cancel a ticket", "Bookings", "Passengers", "Flights", "Reports");
     private static final String PASSENGER_HEADER = String.format("%-5s %-18s %-9s %15s %15s",
             "ID", "Name", "Tier", "Spent", "Wallet");
 
@@ -87,8 +87,7 @@ public class StaffMenu {
             case 4: bookings(); break;
             case 5: passengers(); break;
             case 6: flights(); break;
-            case 7: ReportMenu.open(service); break;
-            default: showPaged("Recent activity", null, new ArrayList<>(service.getRecentActivity()), s -> "- " + s);
+            default: ReportMenu.open(service);
         }
     }
 

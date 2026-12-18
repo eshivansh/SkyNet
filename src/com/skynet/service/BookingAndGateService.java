@@ -15,10 +15,8 @@ import com.skynet.repository.InMemoryAirlineStore;
 
 import java.time.Duration;
 import java.time.LocalDateTime;
-import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Collections;
-import java.util.Deque;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedList;
@@ -34,12 +32,10 @@ public class BookingAndGateService {
     private static final int LATE_REFUND_PERCENT = 50;
     public static final int MAX_TRAVELLERS = 9;
     public static final double MAX_TOP_UP = 1_000_000;
-    private static final int MAX_ACTIVITY = 50;
 
     private final InMemoryAirlineStore store;
     private final TicketPriorityComparator comparator = new TicketPriorityComparator();
     private final Map<String, PriorityQueue<Ticket>> standbyLists = new HashMap<>();
-    private final Deque<String> recentActivity = new ArrayDeque<>();
     private int nextTicketNumber = 1001;
     private int nextPassengerNumber = 101;
 
@@ -93,7 +89,6 @@ public class BookingAndGateService {
         }
         Flight flight = new Flight(flightId, source, destination, seats, baseFare, departure, durationMinutes);
         store.addFlight(flight);
-        log("Flight added: " + flight);
         return flight;
     }
 
@@ -111,7 +106,6 @@ public class BookingAndGateService {
         flight.setDelayMinutes(delayMinutes);
         flight.setBaseFare(baseFare);
         store.updateFlight(flight);
-        log("Flight updated: " + flight.getFlightId() + ", delay " + delayMinutes + " min");
     }
 
     public synchronized List<String> cancelFlight(Flight flight) {
@@ -138,7 +132,6 @@ public class BookingAndGateService {
         store.updateFlight(flight);
         store.updateTickets(changed);
         getStandbyQueue(flight.getFlightId()).clear();
-        log("Flight CANCELLED: " + flight.getFlightId());
         messages.add(flight.getFlightId() + " is cancelled.");
         return messages;
     }
@@ -147,7 +140,6 @@ public class BookingAndGateService {
         Passenger passenger = new Passenger("P" + nextPassengerNumber, name, wallet, totalSpent);
         store.addPassenger(passenger);
         nextPassengerNumber++;
-        log("Passenger registered: " + passenger);
         return passenger;
     }
 
@@ -313,7 +305,6 @@ public class BookingAndGateService {
             passenger.pay(fare);
             ticket = new Ticket(nextTicketNumber, passenger, traveller, flight, fareClass, fare, TicketStatus.CONFIRMED, seat);
             store.addTicket(ticket);
-            log(ticket.getTicketId() + " CONFIRMED for " + traveller + ", seat " + seat);
         } else {
             PriorityQueue<Ticket> standby = getStandbyQueue(flight.getFlightId());
             if (standby.size() >= flight.getStandbyLimit()) {
@@ -323,7 +314,6 @@ public class BookingAndGateService {
             ticket = new Ticket(nextTicketNumber, passenger, traveller, flight, fareClass, fare, TicketStatus.STANDBY, null);
             store.addTicket(ticket);
             standby.add(ticket);
-            log(ticket.getTicketId() + " on STANDBY for " + traveller);
         }
         nextTicketNumber++;
         return ticket;
@@ -342,7 +332,6 @@ public class BookingAndGateService {
             ticket.setStatus(TicketStatus.CANCELLED);
             store.updateTickets(List.of(ticket));
             getStandbyQueue(ticket.getFlight().getFlightId()).remove(ticket);
-            log(ticket.getTicketId() + " standby CANCELLED");
             return ticket.getTicketId() + " (standby) cancelled. Nothing to refund.";
         }
 
@@ -352,13 +341,11 @@ public class BookingAndGateService {
         ticket.setStatus(TicketStatus.CANCELLED);
         Ticket promoted = promoteFromStandby(ticket.getFlight(), ticket.getSeat());
         store.updateTickets(promoted == null ? List.of(ticket) : List.of(ticket, promoted));
-        log(String.format("%s CANCELLED, refund Rs.%,.2f", ticket.getTicketId(), refund));
 
         String message = String.format("%s (%s) cancelled. %d%% refund Rs.%,.2f to %s's wallet.",
                 ticket.getTicketId(), ticket.getTraveller(), refundPercent(ticket.getFlight()), refund,
                 ticket.getPassenger().getName());
         if (promoted != null) {
-            log(promoted.getTicketId() + " PROMOTED from standby");
             message += "\n  " + promoted.getTraveller() + " (" + promoted.getPassenger().getTier()
                     + ") moved from standby to CONFIRMED (" + promoted.getTicketId() + ", seat "
                     + promoted.getSeat() + ").";
@@ -376,7 +363,6 @@ public class BookingAndGateService {
                 break;
             }
             changed.add(promoted);
-            log(promoted.getTicketId() + " PROMOTED from standby");
         }
         if (!changed.isEmpty()) {
             store.updateTickets(changed);
@@ -426,7 +412,6 @@ public class BookingAndGateService {
                 fillFromStandby(t.getFlight());
             }
         }
-        log(String.format("Wallet top-up Rs.%,.2f for %s", amount, passenger.getName()));
         return passenger.getWalletBalance();
     }
 
@@ -449,7 +434,6 @@ public class BookingAndGateService {
             }
         }
         store.removePassenger(passenger.getPassengerId());
-        log("Passenger deleted: " + passenger);
         messages.add("Deleted " + passenger + ".");
         return messages;
     }
@@ -594,10 +578,6 @@ public class BookingAndGateService {
         return store.findFlight(flightId.trim().toUpperCase());
     }
 
-    public synchronized List<String> getRecentActivity() {
-        return new ArrayList<>(recentActivity);
-    }
-
     private Flight getFlight(String flightId) {
         Flight flight = findFlight(flightId);
         if (flight == null) {
@@ -621,12 +601,5 @@ public class BookingAndGateService {
             standbyLists.put(flightId, queue);
         }
         return queue;
-    }
-
-    private void log(String message) {
-        recentActivity.addFirst(message);
-        if (recentActivity.size() > MAX_ACTIVITY) {
-            recentActivity.removeLast();
-        }
     }
 }

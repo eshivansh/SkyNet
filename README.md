@@ -80,7 +80,7 @@ The sample flights are dated from the day the database is first created. To star
 | My flight status | Live departures board | Everything the counter can do |
 | Search and book, group booking | Book or cancel for any passenger | Add, delay or cancel flights |
 | My tickets, cancel, boarding pass | Bookings, standby list, gate boarding order | Delete passengers, reports, CSV export |
-| Account and tier, add money | Register passengers, wallets | Recent activity |
+| Account and tier, add money | Register passengers, wallets | |
 
 A passenger's menu only ever gets that one passenger's own data.
 
@@ -108,7 +108,7 @@ lib/                     mysql-connector-j, jline
 | Classes, encapsulation, inheritance, overriding | models, `JdbcAirlineStore extends InMemoryAirlineStore` |
 | Enums with fields and methods | `LoyaltyTier.forSpend`, `FlightStatus`, `FareClass` |
 | Checked, unchecked and custom exceptions | `exception/`, multi-catch in the menus |
-| Collections | HashMap, TreeMap, LinkedHashMap, ArrayList, PriorityQueue, Deque, Queue, Iterator, ListIterator |
+| Collections | HashMap, TreeMap, LinkedHashMap, ArrayList, PriorityQueue, Queue, Iterator, ListIterator |
 | Comparable and Comparator | `Ticket`, `TicketPriorityComparator` |
 | Date and time | `LocalDateTime`, `Duration`, `DateTimeFormatter` for schedules, delays and fares |
 | Threads, daemon, priority, interrupt, join | `FlightMonitoringDaemon` (live board) |
