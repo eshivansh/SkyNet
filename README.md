@@ -50,15 +50,29 @@ javac --release 11 -encoding UTF-8 -cp "lib/*" -d out (Get-ChildItem -Recurse sr
 java -cp "out;lib/*" com.skynet.Main
 ```
 
-### Database setup (optional)
+### Setting up on a new computer
 
-1. Install MySQL 8 and start the server.
-2. Copy `db.properties.example` to `db.properties`.
-3. Put your MySQL user and password in `db.properties`.
+1. Install a JDK, version 11 or newer, and check it in a terminal:
+   ```
+   java -version
+   javac -version
+   ```
+2. Get the code:
+   ```
+   git clone https://github.com/eshivansh/SkyNet.git
+   cd SkyNet
+   ```
+3. Install MySQL 8 (MySQL Installer, "Server only" is enough) and make sure the MySQL80 service is running.
+4. Open `db.properties` and write your MySQL root password after `db.password=`. Leave it empty if root has no password.
+5. Run `run.bat` (Windows) or `./run.sh` (Linux or macOS). Use Windows Terminal, PowerShell or cmd for arrow keys.
+6. The first run creates the `skynet` database, its tables and the sample data. The title shows `(MySQL)` when it is connected and `(no database)` when it runs in memory.
 
-The `skynet` database and its tables are created on the first run, and the sample data is saved there.
+Keep your password out of git. After step 4, run this once so git ignores your change to the file:
+```
+git update-index --skip-worktree db.properties
+```
 
-Sample flights are dated from the day of the first run. To start again with fresh dates, run `DROP DATABASE skynet;` in MySQL. Tables from an older version of SkyNet are replaced automatically.
+The sample flights are dated from the day the database is first created. To start again with fresh dates, run `DROP DATABASE skynet;` in MySQL and start the app. Each computer has its own database, so bookings are not shared between teammates.
 
 ## Roles
 

@@ -38,6 +38,10 @@ public final class SampleData {
         flight(service, "SN114", "Ahmedabad", "Delhi", 60, 3600, day(8, 19, 0), 95);
         flight(service, "SN115", "Goa", "Mumbai", 60, 3100, day(10, 10, 30), 75);
         flight(service, "SN116", "Lucknow", "Kolkata", 60, 4100, day(15, 7, 45), 105);
+        flight(service, "SN117", "Mumbai", "Delhi", 60, 4600, day(1, 21, 0), 130);
+        flight(service, "SN118", "Mumbai", "Bengaluru", 60, 3700, day(3, 19, 0), 105);
+        flight(service, "SN119", "Delhi", "Goa", 60, 5400, day(4, 10, 15), 150);
+        flight(service, "SN120", "Delhi", "Mumbai", 60, 4300, day(6, 7, 30), 130);
 
         String[][] people = {
             {"Aarav Sharma", "40000", "8000"}, {"Priya Verma", "90000", "120000"},

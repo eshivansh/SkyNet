@@ -25,7 +25,9 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
+import java.util.TreeMap;
 import java.util.function.Predicate;
 import java.util.stream.Collectors;
 
@@ -42,7 +44,6 @@ import static com.skynet.ui.ConsoleInput.yellow;
 public class PassengerMenu {
     static final DateTimeFormatter WHEN = DateTimeFormatter.ofPattern("EEE dd MMM HH:mm");
     static final DateTimeFormatter CLOCK = DateTimeFormatter.ofPattern("HH:mm 'IST'");
-    private static final DateTimeFormatter DAY = DateTimeFormatter.ofPattern("EEE dd MMM");
     private static final DateTimeFormatter TIME = DateTimeFormatter.ofPattern("HH:mm");
     static final String FLIGHT_HEADER = String.format("%-6s %-22s %-16s  %-5s  %-10s %s",
             "Flight", "Route", "Departs (IST)", "Time", "Seats", "Base fare");
@@ -50,7 +51,7 @@ public class PassengerMenu {
             "Ticket", "Traveller", "Flight", "Route", "Departs (IST)", "Class", "Seat", "Status");
     private static final String STATUS_HEADER = String.format("%-9s %-16s %-6s %-20s %-16s  %-7s %-6s %-5s %s",
             "Ticket", "Traveller", "Flight", "Route", "Departs (IST)", "Arrives", "Delay", "Seat", "Flight status");
-    private static final List<String> OPTIONS = Arrays.asList("My flight status", "Search and book flights",
+    private static final List<String> OPTIONS = Arrays.asList("My flight status", "Search flights by route",
             "Book tickets (1 to 9 travellers)", "My tickets", "Cancel a ticket", "Boarding pass", "My account and tier",
             "Add money to wallet");
 
@@ -112,7 +113,12 @@ public class PassengerMenu {
     }
 
     private void searchAndBook(Passenger me) {
-        Flight flight = pick("Matching flights", FLIGHT_HEADER, searchFlights(service), PassengerMenu::flightLine);
+        List<Flight> found = searchFlights(service);
+        if (found == null) {
+            return;
+        }
+        Flight flight = pick("Flights on " + found.get(0).getRoute() + ", earliest first", FLIGHT_HEADER, found,
+                PassengerMenu::flightLine);
         if (flight != null) {
             book(service, me, flight);
         }
@@ -148,27 +154,23 @@ public class PassengerMenu {
                 t.getStatus() == TicketStatus.STANDBY && !t.getFlight().isBookable() ? "NOT FLOWN" : t.getStatus());
     }
 
-    // From, To and Date are each picked from a list or left as "Any"
+    // every route on sale, A-Z, with how many flights it has; picking one lists its flights by date and time
     static List<Flight> searchFlights(BookingAndGateService service) {
         List<Flight> flights = service.getBookableFlights();
-        String from = pickOrAny("From", flights.stream().map(Flight::getSource).distinct().sorted()
-                .collect(Collectors.toList()));
-        String to = pickOrAny("To", flights.stream().map(Flight::getDestination).distinct().sorted()
-                .collect(Collectors.toList()));
-        String day = pickOrAny("Date", flights.stream().map(f -> f.getActualDeparture().toLocalDate()).distinct()
-                .sorted().map(d -> d.format(DAY)).collect(Collectors.toList()));
-
-        Predicate<Flight> matches = f -> from == null || f.getSource().equals(from);
-        matches = matches.and(f -> to == null || f.getDestination().equals(to));
-        matches = matches.and(f -> day == null || f.getActualDeparture().format(DAY).equals(day));
-        return flights.stream().filter(matches).collect(Collectors.toList());
-    }
-
-    private static String pickOrAny(String title, List<String> options) {
-        List<String> withAny = new ArrayList<>(options);
-        withAny.add(0, "Any");
-        String choice = pick(title, null, withAny, s -> s);
-        return choice == null || choice.equals("Any") ? null : choice;
+        Map<String, List<Flight>> byRoute = flights.stream()
+                .collect(Collectors.groupingBy(Flight::getRoute, TreeMap::new, Collectors.toList()));
+        String route = pick("Where do you want to fly?", String.format("%-22s %-8s %-17s %s", "Route", "Flights",
+                "Next (IST)", "Base fare from"), new ArrayList<>(byRoute.keySet()), r -> {
+                    List<Flight> list = byRoute.get(r);
+                    double lowest = list.stream().mapToDouble(Flight::getBaseFare).min().orElse(0);
+                    return String.format("%-22s %-8d %-17s Rs.%,.0f", r, list.size(),
+                            list.get(0).getActualDeparture().format(WHEN), lowest);
+                });
+        if (route == null) {
+            return null;
+        }
+        Predicate<Flight> onRoute = f -> f.getRoute().equals(route);
+        return flights.stream().filter(onRoute).collect(Collectors.toList());
     }
 
     // one booking for 1-9 travellers (the usual airline limit); the passenger pays for all and each traveller gets their own ticket

@@ -33,8 +33,7 @@ public class JdbcAirlineStore extends InMemoryAirlineStore {
         try {
             database = new DatabaseConnection();
         } catch (FileNotFoundException e) {
-            throw new DatabaseException(DatabaseConnection.CONFIG_FILE + " not found. Copy db.properties.example to "
-                    + DatabaseConnection.CONFIG_FILE + " and put your MySQL user and password in it.");
+            throw new DatabaseException(DatabaseConnection.CONFIG_FILE + " not found. Run the app from the SkyNet folder.");
         } catch (IOException e) {
             throw new DatabaseException("Could not read " + DatabaseConnection.CONFIG_FILE + ": " + e.getMessage());
         } catch (ClassNotFoundException e) {

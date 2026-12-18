@@ -7,7 +7,7 @@ import java.sql.DriverManager;
 import java.sql.SQLException;
 import java.util.Properties;
 
-// reads db.properties (not in git) and opens JDBC connections
+// reads db.properties (MySQL address, user and password) and opens JDBC connections
 public class DatabaseConnection {
     public static final String CONFIG_FILE = "db.properties";
     public static final String DRIVER_CLASS = "com.mysql.cj.jdbc.Driver";

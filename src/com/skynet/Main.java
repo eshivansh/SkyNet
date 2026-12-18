@@ -71,7 +71,8 @@ public class Main {
             }
         } catch (DatabaseException e) {
             System.out.println("  " + e.getMessage());
-            System.out.println("  Running without MySQL: nothing will be saved.");
+            System.out.println("  Running without MySQL: nothing will be saved."
+                    + " Check that MySQL is running and the password in db.properties is right.");
             if (service.getAllFlights().isEmpty()) {
                 SampleData.load(service);
             }
